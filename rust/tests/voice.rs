@@ -1,0 +1,69 @@
+//! Two bots in one voice chat: one plays, the other hears. Started by tests/run.sh.
+use karbo_voice::*;
+use std::time::Duration;
+use tokio::{sync::mpsc, time::{sleep, timeout}};
+
+/// How loud half a second is, once what was on its way has arrived.
+async fn loud(ear: &mut mpsc::Receiver<Sound>) -> f64 {
+    sleep(Duration::from_millis(700)).await;
+    while ear.try_recv().is_ok() {}
+    let mut all = vec![];
+    let _ = timeout(Duration::from_millis(500), async {
+        while let Some(s) = ear.recv().await { assert_eq!(s.user_id, "bot:ana"); all.extend(s.pcm); }
+    }).await;
+    if all.is_empty() { return 0.0; }
+    (all.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / all.len() as f64).sqrt()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn everything() {
+    let Ok(url) = std::env::var("KARBO_URL") else { return eprintln!("skipped: start it with tests/run.sh") };
+    let dir = std::env::var("SOUNDS").unwrap();
+    let file = |n: &str| format!("{dir}/{n}");
+    let (ana, ben) = (KarboVoice::with_url("token-ana", &url).unwrap(), KarboVoice::with_url("token-ben", &url).unwrap());
+    let status = |e: VoiceError| match e { VoiceError::Refused { status, .. } => status, e => panic!("{e}") };
+
+    assert!(!ana.status("rust").await.unwrap().active);
+    assert_eq!(status(ben.join("rust", JoinOptions { listen_only: true, hear: None }).await.err().unwrap()), 409);
+    assert_eq!(status(ana.join("elsewhere", Default::default()).await.err().unwrap()), 403);
+    assert_eq!(status(ana.join("quiet/../rust", Default::default()).await.err().unwrap()), 403);
+    assert_eq!(status(KarboVoice::with_url("wrong", &url).unwrap().status("rust").await.unwrap_err()), 401);
+
+    let (a, mut seen) = ana.join("rust", Default::default()).await.unwrap();
+    let (tx, mut ear) = mpsc::channel(500);
+    let (b, mut closed) = ben.join("rust", JoinOptions { listen_only: true, hear: Some(tx) }).await.unwrap();
+    assert_eq!(timeout(Duration::from_secs(3), seen.recv()).await.unwrap(), Some(Event::Joined("bot:ben".into())));
+    assert_eq!((a.members(), b.members()), (vec!["bot:ben".to_owned()], vec!["bot:ana".to_owned()]));
+    let s = ana.status("rust").await.unwrap();
+    assert!(s.active && s.members.len() == 2);
+    assert!(matches!(b.play(file("long.mp3")).await, Err(VoiceError::ListenerOnly)));
+
+    a.play(file("long.mp3")).await.unwrap();
+    let full = loud(&mut ear).await;
+    a.pause(); let paused = loud(&mut ear).await;
+    a.resume(); let resumed = loud(&mut ear).await;
+    a.set_volume(25); let low = loud(&mut ear).await;
+    a.set_volume(100); a.mute(); let muted = loud(&mut ear).await;
+    a.unmute(); let unmuted = loud(&mut ear).await;
+    a.stop().await; let stopped = loud(&mut ear).await;
+    println!("full {full:.0} paused {paused:.0} resumed {resumed:.0} low {low:.0} muted {muted:.0} unmuted {unmuted:.0} stopped {stopped:.0}");
+    assert!(full > 1000.0 && (resumed / full - 1.0).abs() < 0.2 && (unmuted / full - 1.0).abs() < 0.2);
+    assert!((low / full - 0.25).abs() < 0.1 && paused < 30.0 && muted < 30.0 && stopped < 30.0);
+
+    a.play(file("short.wav")).await.unwrap();
+    assert!(a.wait().await.unwrap());
+    assert!(!a.wait().await.unwrap());
+    a.play(file("broken.mp3")).await.unwrap();
+    assert!(matches!(a.wait().await, Err(VoiceError::BadFile)));
+    a.play(file("long.mp3")).await.unwrap(); a.pause();
+    a.play(file("short.wav")).await.unwrap();
+    assert!(timeout(Duration::from_secs(5), a.wait()).await.unwrap().unwrap(), "a new file is not paused");
+
+    // Karbo takes the listener out.
+    ben.join("rust", JoinOptions { listen_only: true, hear: None }).await.unwrap().0.leave().await.unwrap();
+    assert!(matches!(timeout(Duration::from_secs(5), closed.recv()).await.unwrap(), Some(Event::Closed(_))));
+    assert!(!b.is_connected());
+    b.leave().await.unwrap();
+    a.leave().await.unwrap();
+    assert!(!ana.status("rust").await.unwrap().members.contains(&"bot:ana".into()));
+}
