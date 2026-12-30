@@ -269,4 +269,4 @@ class VoiceChats:
             .with_grants(grants)
         )
         role = "speaker" if speak else "listener"
-        return {"url": self._url, "token": token.to_jwt(), "room": chat_id, "role": role, "expires_in": self._ticket_seconds}
+        return {"url": self._url, "voice_token": token.to_jwt(), "room": chat_id, "role": role, "expires_in": self._ticket_seconds}

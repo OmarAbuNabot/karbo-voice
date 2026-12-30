@@ -1,14 +1,16 @@
-//! Voice chats for KarboAI bots: start, join, play, pause, resume, stop, volume, mute, listen, leave, end.
+//! Voice chats for KarboAI bots.
 //!
 //! ```no_run
 //! # async fn f() -> karbo_voice::Result<()> {
-//! let api = karbo_voice::KarboVoice::new("YOUR_TOKEN")?;
-//! let (voice, _events) = api.start("chat id", Default::default()).await?;
-//! voice.play("song.mp3").await?;
-//! voice.wait().await?;
-//! voice.leave().await
+//! let player = karbo_voice::Player::new("YOUR_BOT_TOKEN")?;
+//! player.play("chat id", "song.mp3").await?; // goes into the voice chat by itself
+//! player.pause("chat id").await?;
+//! player.leave("chat id").await
 //! # }
 //! ```
+//! [`Player`] is all that most bots need. [`KarboVoice`] below it is for bots that listen, or want to know who comes
+//! and goes.
+//!
 //! Needs ffmpeg on the computer.
 #![forbid(unsafe_code)]
 use futures_util::StreamExt;
@@ -63,7 +65,7 @@ pub enum VoiceError {
     Room(String),
     #[error("the bot entered as a listener, so it has no microphone")]
     ListenerOnly,
-    #[error("the bot is not in the voice chat any more")]
+    #[error("the bot is not in the voice chat")]
     NotConnected,
     #[error("ffmpeg could not start: {0}")]
     Ffmpeg(std::io::Error),
@@ -134,7 +136,105 @@ pub struct JoinOptions {
 #[derive(Deserialize)]
 struct Ticket {
     url: String,
-    token: String,
+    voice_token: String,
+}
+
+type Slot = Arc<Mutex<Option<Arc<Voice>>>>;
+
+/// Sound in voice chats, with nothing to keep: every call only takes the chat id. One per bot is enough; clones share
+/// the same voice chats.
+///
+/// [`play`](Self::play) and [`start`](Self::start) go into the voice chat if the bot is not in it, and open one if there
+/// is none. To open one, the bot has to be the organizer or a helper. The others fail with [`VoiceError::NotConnected`]
+/// if the bot is not in.
+#[derive(Clone)]
+pub struct Player {
+    api: KarboVoice,
+    slots: Arc<Mutex<HashMap<String, Slot>>>,
+}
+
+impl Player {
+    pub fn new(token: impl Into<String>) -> Result<Self> {
+        KarboVoice::new(token).map(Self::from)
+    }
+    /// Be in the voice chat. Returns its [`Voice`], always the same one while the bot is in.
+    pub async fn start(&self, chat_id: &str) -> Result<Arc<Voice>> {
+        let slot = self.slot(chat_id).await;
+        let mut slot = slot.lock().await;
+        if let Some(voice) = slot.as_ref().filter(|v| v.is_connected()) {
+            return Ok(voice.clone());
+        }
+        let (voice, _) = match self.api.join(chat_id, JoinOptions::default()).await {
+            Err(VoiceError::NoVoiceChat) => self.api.start(chat_id, None).await?,
+            entered => entered?,
+        };
+        Ok(slot.insert(Arc::new(voice)).clone())
+    }
+    /// Play an audio file from this computer, in place of what is playing. Returns when it starts.
+    pub async fn play(&self, chat_id: &str, file: impl AsRef<Path>) -> Result<()> {
+        self.start(chat_id).await?.play(file).await
+    }
+    /// Wait for the end. `true`: it played to the end. `false`: stopped, or nothing was playing.
+    pub async fn wait(&self, chat_id: &str) -> Result<bool> {
+        self.voice(chat_id).await?.wait().await
+    }
+    pub async fn pause(&self, chat_id: &str) -> Result<()> {
+        self.voice(chat_id).await.map(|v| v.pause())
+    }
+    pub async fn resume(&self, chat_id: &str) -> Result<()> {
+        self.voice(chat_id).await.map(|v| v.resume())
+    }
+    pub async fn stop(&self, chat_id: &str) -> Result<()> {
+        self.voice(chat_id).await?.stop().await;
+        Ok(())
+    }
+    /// 0 to 100.
+    pub async fn volume(&self, chat_id: &str, percent: u8) -> Result<()> {
+        self.voice(chat_id).await.map(|v| v.set_volume(percent))
+    }
+    pub async fn mute(&self, chat_id: &str) -> Result<()> {
+        self.voice(chat_id).await.map(|v| v.mute())
+    }
+    pub async fn unmute(&self, chat_id: &str) -> Result<()> {
+        self.voice(chat_id).await.map(|v| v.unmute())
+    }
+    /// The ids of everyone else in the voice chat.
+    pub async fn members(&self, chat_id: &str) -> Result<Vec<String>> {
+        self.voice(chat_id).await.map(|v| v.members())
+    }
+    /// Leave the voice chat. Does nothing if the bot is not in.
+    pub async fn leave(&self, chat_id: &str) -> Result<()> {
+        let slot = self.slot(chat_id).await;
+        let mut slot = slot.lock().await;
+        match slot.take() {
+            Some(voice) => voice.leave().await,
+            None => Ok(()),
+        }
+    }
+    /// Close the voice chat for everyone. The bot has to be the organizer or a helper.
+    pub async fn end(&self, chat_id: &str) -> Result<()> {
+        let slot = self.slot(chat_id).await;
+        let mut slot = slot.lock().await;
+        self.api.call(Method::POST, chat_id, "end").await?;
+        match slot.take() {
+            Some(voice) => voice.leave().await,
+            None => Ok(()),
+        }
+    }
+
+    async fn slot(&self, chat_id: &str) -> Slot {
+        self.slots.lock().await.entry(chat_id.into()).or_default().clone()
+    }
+    async fn voice(&self, chat_id: &str) -> Result<Arc<Voice>> {
+        let slot = self.slot(chat_id).await;
+        let slot = slot.lock().await;
+        slot.as_ref().filter(|v| v.is_connected()).cloned().ok_or(VoiceError::NotConnected)
+    }
+}
+impl From<KarboVoice> for Player {
+    fn from(api: KarboVoice) -> Self {
+        Self { api, slots: Arc::default() }
+    }
 }
 
 /// The voice endpoints. One per bot is enough; clones are cheap.
@@ -211,7 +311,7 @@ impl KarboVoice {
         let failed = |e: RoomError| VoiceError::Room(e.to_string());
         let mut room_options = RoomOptions::default();
         room_options.auto_subscribe = options.hear.is_some();
-        let entering = Room::connect(&ticket.url, &ticket.token, room_options);
+        let entering = Room::connect(&ticket.url, &ticket.voice_token, room_options);
         let (room, happened) = timeout(Duration::from_secs(20), entering).await.map_err(slow)?.map_err(failed)?;
 
         let mut microphone = None;
@@ -389,12 +489,12 @@ impl Voice {
         }
     }
     /// Close the voice chat for everyone. The bot has to be the organizer or a helper.
-    pub async fn end(self) -> Result<()> {
+    pub async fn end(&self) -> Result<()> {
         self.api.call(Method::POST, &self.chat_id, "end").await?;
         self.leave().await
     }
-    /// Leave the voice chat.
-    pub async fn leave(self) -> Result<()> {
+    /// Leave the voice chat. Safe to call twice.
+    pub async fn leave(&self) -> Result<()> {
         self.stop().await;
         self.watcher.abort();
         let _ = timeout(Duration::from_secs(5), self.room.close()).await;

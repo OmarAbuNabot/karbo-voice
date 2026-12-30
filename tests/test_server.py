@@ -43,7 +43,7 @@ async def main():
 
     # A ticket: one bot, one room, half a minute, the microphone and nothing else.
     ticket = await ana._call("POST", C, "start")
-    body = json.loads(base64.urlsafe_b64decode(ticket["token"].split(".")[1] + "=="))
+    body = json.loads(base64.urlsafe_b64decode(ticket["voice_token"].split(".")[1] + "=="))
     assert (ticket["role"], ticket["room"], ticket["expires_in"], body["sub"]) == ("speaker", C, 30, "ana")
     assert 0 < body["exp"] - body["nbf"] <= 30
     rights = body["video"]
@@ -56,14 +56,14 @@ async def main():
             assert answer.headers["Cache-Control"] == "no-store" and await answer.json() == {"active": False, "members": []}
         async with http.get(f"{url}/bot/chat/{C}/voice/start") as answer:
             assert answer.status == 405
-        for forged in ({}, {"Authorization": ticket["token"]}):
+        for forged in ({}, {"Authorization": ticket["voice_token"]}):
             async with http.post(f"{url}/livekit/webhook", data="{}", headers=forged) as answer:
                 assert answer.status == 401
         async with http.post(f"{url}/bot/chat/nowhere/voice/join") as answer:
             assert answer.status == 403 and await answer.json() == {"error": "not_in_chat"}
 
     # Changing one letter of the rights breaks the signature.
-    head, middle, signature = ticket["token"].split(".")
+    head, middle, signature = ticket["voice_token"].split(".")
     body["video"]["roomAdmin"] = True
     forged = f"{head}.{base64.urlsafe_b64encode(json.dumps(body).encode()).decode().rstrip('=')}.{signature}"
     try:
@@ -128,7 +128,7 @@ async def main():
     await asyncio.sleep(0.5)
     assert not b.connected and a.connected
     again = kv.rtc.Room()
-    await again.connect(old["url"], old["token"])
+    await again.connect(old["url"], old["voice_token"])
     await asyncio.sleep(1)
     assert not again.isconnected() and await voice.handle("status", "t-ana", C) == (
         200, {"Cache-Control": "no-store"}, {"active": True, "members": ["ana"]})

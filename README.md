@@ -6,19 +6,31 @@ The bot side is done, in Python and in Rust. Karbo's side is six small endpoints
 
 > The endpoints do not exist yet. The code here ran only against a LiveKit server on one computer, never against Karbo. No user account is involved, only the bot token.
 
+## What a bot developer writes
+
+```python
+player = Player("YOUR_BOT_TOKEN")
+
+await player.play(chat_id, "song.mp3")   # goes into the voice chat by itself
+await player.pause(chat_id)
+await player.leave(chat_id)
+```
+
+That is all. The bot token and the chat id are the only things they need. The library opens or joins the voice chat, fetches the LiveKit token, connects, comes back if the bot was put out, and keeps several chats apart. Rust is the same: `player.play(chat_id, "song.mp3").await?`.
+
 ## How it works
 
 As far as we know, Karbo's voice chats run on LiveKit. If that is wrong, please tell us, because the rest depends on it.
 
 1. The bot asks Karbo to let it into a voice chat, with its `Bot-Token`.
-2. Karbo checks the bot and answers with a LiveKit address and a short-lived token for that one room.
+2. Karbo checks the bot and answers with a LiveKit address and a `voice_token`: a short-lived LiveKit token for that one room. It is not the bot token.
 3. The bot connects to LiveKit with it. Sound goes straight between the bot and LiveKit, never through Karbo's API.
 
 ## What Karbo would add
 
 | Request | Answer |
 |---|---|
-| `POST /bot/chat/{chat_id}/voice/start` opens a voice chat and enters it | `{"url", "token", "room", "role": "speaker", "expires_in": 30}` |
+| `POST /bot/chat/{chat_id}/voice/start` opens a voice chat and enters it | `{"url", "voice_token", "room", "role": "speaker", "expires_in": 30}` |
 | `POST /bot/chat/{chat_id}/voice/join` enters an open one | the same |
 | `POST /bot/chat/{chat_id}/voice/listen` enters an open one without a microphone | the same, with `"role": "listener"` |
 | `POST /bot/chat/{chat_id}/voice/leave` | `{"ok": true}`, also when the bot is already out |
@@ -61,7 +73,7 @@ The LiveKit room is expected to have the chat id as its name, and people their u
 
 ## Several voice chats at once
 
-A bot can be in the voice chats of up to 4 chats at the same time. That is the setting `chats_at_once`, change it as you like. Each has its own LiveKit room, its own token and its own connection, so playing, muting or leaving in one does not touch the others. In the libraries, call `start` or `join` once for each chat.
+A bot can be in the voice chats of up to 4 chats at the same time. That is the setting `chats_at_once`, change it as you like. Each has its own LiveKit room, its own token and its own connection, so playing, muting or leaving in one does not touch the others. In the libraries there is nothing to do for it: `player.play` with another chat id is another voice chat.
 
 In our tests, opening one more room did not delay the sound of a bot that plays. A bot that listens in several rooms can hear the older ones up to two seconds late for some seconds after it enters a new one.
 
@@ -108,21 +120,28 @@ The rest is found by the libraries themselves: no connection, removed from the v
 
 ## The bot side
 
-|  | Python | Rust |
-|---|---|---|
-| Open a voice chat | `voice = await api.start(chat)` | `let (voice, events) = api.start(chat, None).await?` |
-| Enter an open one | `voice = await api.join(chat)` | `let (voice, events) = api.join(chat, Default::default()).await?` |
-| Enter and only listen | `join(chat, listen_only=True, on_audio=f)` | `JoinOptions { listen_only: true, hear: Some(tx) }` |
-| Play a file | `await voice.play("song.mp3")` | `voice.play("song.mp3").await?` |
-| Wait for its end | `await voice.wait()` | `voice.wait().await?` |
-| Pause, resume | `voice.pause()`, `voice.resume()` | the same |
-| Stop | `await voice.stop()` | `voice.stop().await` |
-| Volume, 0 to 100 | `voice.set_volume(50)` | the same |
-| Mute, unmute | `voice.mute()`, `voice.unmute()` | the same |
-| Who is here | `voice.members` | `voice.members()` |
-| Someone came, left, or the bot was removed | `on_join`, `on_leave`, `on_close` | `events` |
-| Leave | `await voice.leave()` | `voice.leave().await?` |
-| Close it for everyone | `await voice.end()` | `voice.end().await?` |
+`Player` is all that most bots need. It is the same in Python and Rust, where every call ends with `.await?`:
+
+| | |
+|---|---|
+| `player.play(chat, "song.mp3")` | enter if needed, and play |
+| `player.start(chat)` | enter without playing, or open the voice chat if there is none |
+| `player.wait(chat)` | wait for the end of the file |
+| `player.pause(chat)`, `resume`, `stop`, `mute`, `unmute` | |
+| `player.volume(chat, 50)` | 0 to 100 |
+| `player.members(chat)` | who else is here (LiveKit can take some seconds to show someone who came without a microphone) |
+| `player.leave(chat)` | leave |
+| `player.end(chat)` | close it for everyone |
+
+To open a voice chat, the bot has to be the organizer or a helper. If nobody has opened one and the bot may not, `play` and `start` say so with `NotHelper`.
+
+`KarboVoice` is the layer below, for bots that listen or want to know who comes and goes:
+
+```python
+def on_audio(user_id, pcm): ...   # 16-bit mono sound at 48 kHz
+
+voice = await KarboVoice(TOKEN).join(chat_id, listen_only=True, on_audio=on_audio, on_join=print, on_leave=print)
+```
 
 A bot receives nobody's sound unless it asks with `on_audio` or `hear`. Nothing is recorded or stored.
 
@@ -133,7 +152,7 @@ Files:
 - `server/voice.py`: the rules and the tokens. `server/app.py`: the six routes, and a make-believe Karbo to try them.
 - `docs/voice-section.html`: the section for your docs page.
 
-The bots answer `!start !join !listen !play !pause !resume !stop !volume 50 !mute !unmute !who !leave !end`. Only the organizer and helpers of the chat can use them.
+The bots answer `!start !play !pause !resume !stop !volume 50 !mute !unmute !who !leave !end`. Only the organizer and helpers of the chat can use them.
 
 ## Try it
 

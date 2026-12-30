@@ -1,15 +1,18 @@
-"""Voice chats for KarboAI bots: start, join, play, pause, resume, stop, volume, mute, listen, leave, end.
+"""Voice chats for KarboAI bots.
 
-    voice = await KarboVoice(TOKEN).start(chat_id)
-    await voice.play("song.mp3")
-    await voice.wait()
-    await voice.leave()
+    player = Player(TOKEN)
+    await player.play(chat_id, "song.mp3")  # goes into the voice chat by itself
+    await player.pause(chat_id)
+    await player.leave(chat_id)
+
+Player is all that most bots need. KarboVoice below it is for bots that listen, or want to know who comes and goes.
 
 Needs ffmpeg, and: pip install aiohttp livekit numpy
 """
 import asyncio
 import json
 import os
+from collections import defaultdict
 from urllib.parse import quote
 
 import aiohttp
@@ -83,7 +86,7 @@ class ConnectionFailed(VoiceError):
 
 
 class NotConnected(VoiceError):
-    """The bot is not in the voice chat any more."""
+    """The bot is not in the voice chat."""
 
 
 class ListenerOnly(VoiceError):
@@ -124,6 +127,81 @@ def refusal(status, body, retry_after=None):
     if kind is RateLimited and (retry_after or "").isdecimal():
         error.retry_after = int(retry_after)
     return error
+
+
+class Player:
+    """Sound in voice chats, with nothing to keep: every call only takes the chat id. One per bot is enough.
+
+    play() and start() go into the voice chat if the bot is not in it, and open one if there is none. To open one, the
+    bot has to be the organizer or a helper. The others raise NotConnected if the bot is not in.
+    """
+
+    def __init__(self, token, base_url="https://api.karboai.com"):
+        self._api, self._voices, self._locks = KarboVoice(token, base_url), {}, defaultdict(asyncio.Lock)
+
+    async def start(self, chat_id):
+        """Be in the voice chat. Returns its Voice, always the same one while the bot is in."""
+        async with self._locks[chat_id]:
+            voice = self._voices.get(chat_id)
+            if voice is None or not voice.connected:
+                try:
+                    voice = await self._api.join(chat_id)
+                except NoVoiceChat:
+                    voice = await self._api.start(chat_id)
+                self._voices[chat_id] = voice
+            return voice
+
+    async def play(self, chat_id, file):
+        """Play an audio file from this computer, in place of what is playing. Returns when it starts."""
+        await (await self.start(chat_id)).play(file)
+
+    async def wait(self, chat_id):
+        """Wait for the end. True: it played to the end. False: stopped, or nothing was playing."""
+        return await self._voice(chat_id).wait()
+
+    async def pause(self, chat_id):
+        self._voice(chat_id).pause()
+
+    async def resume(self, chat_id):
+        self._voice(chat_id).resume()
+
+    async def stop(self, chat_id):
+        await self._voice(chat_id).stop()
+
+    async def volume(self, chat_id, percent):
+        """0 to 100."""
+        self._voice(chat_id).set_volume(percent)
+
+    async def mute(self, chat_id):
+        self._voice(chat_id).mute()
+
+    async def unmute(self, chat_id):
+        self._voice(chat_id).unmute()
+
+    async def members(self, chat_id):
+        """The ids of everyone else in the voice chat."""
+        return self._voice(chat_id).members
+
+    async def leave(self, chat_id):
+        """Leave the voice chat. Does nothing if the bot is not in."""
+        async with self._locks[chat_id]:
+            voice = self._voices.pop(chat_id, None)
+            if voice:
+                await voice.leave()
+
+    async def end(self, chat_id):
+        """Close the voice chat for everyone. The bot has to be the organizer or a helper."""
+        async with self._locks[chat_id]:
+            await self._api._call("POST", chat_id, "end")
+            voice = self._voices.pop(chat_id, None)
+            if voice:
+                await voice.leave()
+
+    def _voice(self, chat_id):
+        voice = self._voices.get(chat_id)
+        if voice is None or not voice.connected:
+            raise NotConnected()
+        return voice
 
 
 class KarboVoice:
@@ -208,7 +286,7 @@ class Voice:
 
     async def _enter(self, ticket, listen_only):
         options = rtc.RoomOptions(auto_subscribe=self._on_audio is not None)
-        await asyncio.wait_for(self._room.connect(ticket["url"], ticket["token"], options), 20)
+        await asyncio.wait_for(self._room.connect(ticket["url"], ticket["voice_token"], options), 20)
         if listen_only:
             return
         # A short queue, so that pause and stop are heard at once.

@@ -79,4 +79,39 @@ async fn everything() {
     assert!(!b.is_connected());
     assert!(!ana.status("rust").await.unwrap().active);
     b.leave().await.unwrap();
+
+    // The easy way: only chat ids.
+    let player = Player::from(ana.clone());
+    assert!(matches!(Player::from(ben.clone()).play("rust", file("short.wav")).await, Err(VoiceError::NotHelper)));
+    assert!(matches!(player.pause("rust").await, Err(VoiceError::NotConnected)));
+    player.leave("rust").await.unwrap();
+    // Two commands at the same moment enter only once, and the file plays without start().
+    let (played, first) = tokio::join!(player.play("rust", file("long.mp3")), player.start("rust"));
+    played.unwrap();
+    let first = first.unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &player.clone().start("rust").await.unwrap()));
+    let (tx, mut ear) = mpsc::channel(500);
+    let (b, _) = ben.join("rust", JoinOptions { listen_only: true, hear: Some(tx) }).await.unwrap();
+    let playing = loud(&mut ear).await;
+    player.pause("rust").await.unwrap(); let held = loud(&mut ear).await;
+    player.resume("rust").await.unwrap(); player.volume("rust", 25).await.unwrap(); let quiet = loud(&mut ear).await;
+    player.volume("rust", 100).await.unwrap(); player.mute("rust").await.unwrap(); let silent = loud(&mut ear).await;
+    player.unmute("rust").await.unwrap(); let again = loud(&mut ear).await;
+    player.stop("rust").await.unwrap(); let over = loud(&mut ear).await;
+    println!("player: playing {playing:.0} paused {held:.0} low {quiet:.0} muted {silent:.0} unmuted {again:.0} stopped {over:.0}");
+    assert!(playing > 1000.0 && (again / playing - 1.0).abs() < 0.2 && (quiet / playing - 0.25).abs() < 0.1);
+    assert!(held < 30.0 && silent < 30.0 && over < 30.0);
+    // Pausing works while something waits for the end.
+    player.play("rust", file("short.wav")).await.unwrap();
+    let (ended, paused) = tokio::join!(player.wait("rust"), async { player.pause("rust").await?; player.resume("rust").await });
+    assert!(ended.unwrap() && paused.is_ok());
+    assert_eq!(player.members("rust").await.unwrap(), ["ben"]);
+    // The connection was lost: the next play brings it back.
+    first.leave().await.unwrap();
+    assert!(matches!(player.pause("rust").await, Err(VoiceError::NotConnected)));
+    player.play("rust", file("short.wav")).await.unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&first, &player.start("rust").await.unwrap()));
+    player.end("rust").await.unwrap();
+    b.leave().await.unwrap();
+    assert!(!ana.status("rust").await.unwrap().active);
 }

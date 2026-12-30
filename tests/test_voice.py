@@ -7,7 +7,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../python"))
 import karbo_voice as kv  # noqa: E402
-from karbo_voice import KarboVoice, VoiceError  # noqa: E402
+from karbo_voice import KarboVoice, Player, VoiceError  # noqa: E402
 
 URL, SOUNDS = os.environ["KARBO_URL"], os.environ["SOUNDS"]
 
@@ -50,7 +50,7 @@ async def main():
     broken, ask = KarboVoice("token-ana", URL), ana._call
 
     async def bad_ticket(method, chat, action):
-        return {**await ask(method, chat, action), "token": "nonsense"}
+        return {**await ask(method, chat, action), "voice_token": "nonsense"}
 
     broken._call = bad_ticket
     assert await refused(broken.start("python")) is kv.ConnectionFailed
@@ -105,6 +105,44 @@ async def main():
     assert await refused(a.play(f"{SOUNDS}/short.wav")) is kv.NotConnected
     assert len(closed2) == 1 and not b.connected and not (await ana.status("python"))["active"]
     await b.leave()
+
+    # The easy way: only chat ids.
+    player, heard2 = Player("token-ana", URL), []
+    assert await refused(Player("token-ben", URL).play("python", f"{SOUNDS}/short.wav")) is kv.NotHelper
+    assert await refused(player.pause("python")) is kv.NotConnected
+    await player.leave("python")
+    # Two commands at the same moment enter only once, and the file plays without start().
+    await asyncio.gather(player.play("python", f"{SOUNDS}/long.mp3"), player.start("python"))
+    b = await ben.join("python", listen_only=True, on_audio=lambda u, p: heard2.append((u, p)))
+    first, heard = await player.start("python"), heard2
+    assert first is await player.start("python")
+    playing = await loud()
+    for _ in range(80):  # LiveKit can take some seconds to tell others about someone without a microphone
+        if await player.members("python"):
+            break
+        await asyncio.sleep(0.1)
+    assert await player.members("python") == ["ben"]
+    await player.pause("python"); held = await loud()
+    await player.resume("python"); await player.volume("python", 25); quiet = await loud()
+    await player.volume("python", 100); await player.mute("python"); silent = await loud()
+    await player.unmute("python"); again = await loud()
+    await player.stop("python"); over = await loud()
+    print(f"player: playing {playing:.0f} paused {held:.0f} low {quiet:.0f} muted {silent:.0f} unmuted {again:.0f} stopped {over:.0f}")
+    assert playing > 1000 and abs(again / playing - 1) < 0.2 and abs(quiet / playing - 0.25) < 0.1 and max(held, silent, over) < 30
+    await player.play("python", f"{SOUNDS}/short.wav")
+    assert await player.wait("python") is True
+    # Thrown out from outside: the next play brings it back.
+    await ana._call("POST", "python", "leave")
+    await asyncio.sleep(0.5)
+    assert await refused(player.pause("python")) is kv.NotConnected
+    await player.play("python", f"{SOUNDS}/short.wav")
+    assert await player.start("python") is not first
+    await player.leave("python")
+    assert (await ana.status("python"))["members"] == ["ben"]
+    await player.play("python", f"{SOUNDS}/long.mp3")
+    await player.end("python")
+    await b.leave()
+    assert not (await ana.status("python"))["active"]
     left = [t for t in asyncio.all_tasks() if "Voice." in repr(t)]
     assert not left, left
     print("python: all good")

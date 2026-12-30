@@ -18,16 +18,34 @@
     <h2>Voice chats</h2>
     <p>A bot can open a voice chat, play sound in it, and hear it if the chat allows that. It works in public and private group chats.</p>
     <p>One bot can be in up to <strong>4 voice chats</strong> at the same time, one in each chat. After that comes <code class="inline-code">already_in_realtime</code> (409).</p>
-    <p><code class="inline-code">start</code>, <code class="inline-code">join</code> and <code class="inline-code">listen</code> answer with a <code class="inline-code">url</code> and a <code class="inline-code">token</code>. Connect to them with a <a href="https://docs.livekit.io">LiveKit</a> library. Sound, volume and mute then go through that connection, not through this API.</p>
   </div>
   <div data-lang="ru">
     <h2>Голосовые чаты</h2>
     <p>Бот может открыть голосовой чат, включить в нём звук и слушать его, если это разрешено в чате. Работает в публичных и приватных групповых чатах.</p>
     <p>Один бот может быть одновременно в <strong>4 голосовых чатах</strong>, по одному на каждый чат. Дальше вернётся <code class="inline-code">already_in_realtime</code> (409).</p>
-    <p><code class="inline-code">start</code>, <code class="inline-code">join</code> и <code class="inline-code">listen</code> возвращают <code class="inline-code">url</code> и <code class="inline-code">token</code>. Подключитесь по ним с помощью библиотеки <a href="https://docs.livekit.io">LiveKit</a>. Звук, громкость и микрофон работают уже через это соединение, а не через API.</p>
   </div>
-  <div class="info-box warn" data-lang="en"><div>Connect right away: the <code class="inline-code">token</code> is for one bot and one chat, and lasts <code class="inline-code">expires_in</code> seconds. Once connected, the bot stays in. Keep it secret and ask for a new one every time.</div></div>
-  <div class="info-box warn" data-lang="ru"><div>Подключайтесь сразу: <code class="inline-code">token</code> подходит одному боту и одному чату и действует <code class="inline-code">expires_in</code> секунд. После подключения бот остаётся в чате. Никому не показывайте токен и каждый раз запрашивайте новый.</div></div>
+  <h3 data-lang="en">The easy way</h3><h3 data-lang="ru">Простой способ</h3>
+  <p data-lang="en">The library does the rest: it opens or joins the voice chat, connects, and plays. You only need your bot token and the chat ID. To open a voice chat, the bot must have the <strong>helper</strong> role or be the organizer.</p>
+  <p data-lang="ru">Остальное делает библиотека: открывает голосовой чат или входит в него, подключается и включает звук. Нужны только токен бота и ID чата. Чтобы открыть голосовой чат, бот должен быть <strong>помощником</strong> или организатором.</p>
+  <div class="code-label">Python</div>
+<pre>player = Player("YOUR_BOT_TOKEN")
+
+await player.play(chat_id, "song.mp3")
+await player.pause(chat_id)
+await player.volume(chat_id, 50)
+await player.leave(chat_id)</pre>
+  <div class="code-label">Rust</div>
+<pre>let player = Player::new("YOUR_BOT_TOKEN")?;
+
+player.play(chat_id, "song.mp3").await?;
+player.pause(chat_id).await?;
+player.volume(chat_id, 50).await?;
+player.leave(chat_id).await?;</pre>
+  <h3 data-lang="en">The requests</h3><h3 data-lang="ru">Запросы</h3>
+  <p data-lang="en"><code class="inline-code">start</code>, <code class="inline-code">join</code> and <code class="inline-code">listen</code> answer with a <code class="inline-code">url</code> and a <code class="inline-code">voice_token</code>. This is for bots without the library: connect to them with a <a href="https://docs.livekit.io">LiveKit</a> library. Sound, volume and mute then go through that connection, not through this API.</p>
+  <p data-lang="ru"><code class="inline-code">start</code>, <code class="inline-code">join</code> и <code class="inline-code">listen</code> возвращают <code class="inline-code">url</code> и <code class="inline-code">voice_token</code>. Это для ботов без библиотеки: подключитесь по ним с помощью библиотеки <a href="https://docs.livekit.io">LiveKit</a>. Звук, громкость и микрофон работают уже через это соединение, а не через API.</p>
+  <div class="info-box warn" data-lang="en"><div>Connect right away: the <code class="inline-code">voice_token</code> is not your bot token. It is for one bot and one chat, and lasts <code class="inline-code">expires_in</code> seconds. Once connected, the bot stays in. Keep it secret and ask for a new one every time.</div></div>
+  <div class="info-box warn" data-lang="ru"><div>Подключайтесь сразу: <code class="inline-code">voice_token</code> — это не токен бота. Он подходит одному боту и одному чату и действует <code class="inline-code">expires_in</code> секунд. После подключения бот остаётся в чате. Никому не показывайте токен и каждый раз запрашивайте новый.</div></div>
   <p data-lang="en">Each of these requests can be refused with:</p>
   <p data-lang="ru">Любой из этих запросов может вернуть ошибку:</p>
       <table>
@@ -56,7 +74,7 @@
       <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
 <pre>{
   "<span class="key">url</span>": "<span class="str">wss://voice.example.com</span>",
-  "<span class="key">token</span>": "<span class="str">eyJhbGciOi...</span>",
+  "<span class="key">voice_token</span>": "<span class="str">eyJhbGciOi...</span>",
   "<span class="key">room</span>": "<span class="str">chat-uuid</span>",
   "<span class="key">role</span>": "<span class="str">speaker</span>",
   "<span class="key">expires_in</span>": <span class="num">30</span>
@@ -70,14 +88,10 @@
       </table>
       <div class="code-label">cURL</div>
 <pre>curl -X POST https://api.karboai.com/bot/chat/CHAT_ID/voice/start \
-  -H "Bot-Token: YOUR_TOKEN"</pre>
+  -H "Bot-Token: YOUR_BOT_TOKEN"</pre>
       <div class="code-label">Python</div>
-<pre>api = KarboVoice("YOUR_TOKEN")
-
-voice = await api.start(chat_id)
-await voice.play("song.mp3")
-await voice.wait()
-await voice.end()</pre>
+<pre>player = Player("YOUR_BOT_TOKEN")
+await player.start(chat_id)</pre>
     </div>
   </div>
 
@@ -96,7 +110,7 @@ await voice.end()</pre>
       <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
 <pre>{
   "<span class="key">url</span>": "<span class="str">wss://voice.example.com</span>",
-  "<span class="key">token</span>": "<span class="str">eyJhbGciOi...</span>",
+  "<span class="key">voice_token</span>": "<span class="str">eyJhbGciOi...</span>",
   "<span class="key">room</span>": "<span class="str">chat-uuid</span>",
   "<span class="key">role</span>": "<span class="str">speaker</span>",
   "<span class="key">expires_in</span>": <span class="num">30</span>
@@ -127,7 +141,7 @@ await voice.end()</pre>
       <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
 <pre>{
   "<span class="key">url</span>": "<span class="str">wss://voice.example.com</span>",
-  "<span class="key">token</span>": "<span class="str">eyJhbGciOi...</span>",
+  "<span class="key">voice_token</span>": "<span class="str">eyJhbGciOi...</span>",
   "<span class="key">room</span>": "<span class="str">chat-uuid</span>",
   "<span class="key">role</span>": "<span class="str">listener</span>",
   "<span class="key">expires_in</span>": <span class="num">30</span>
