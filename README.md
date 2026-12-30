@@ -1,6 +1,6 @@
 # karbo-voice
 
-Voice chats for KarboAI bots. **[Try it in the browser](https://omarabunabot.github.io/karbo-voice/)**
+Voice chats for KarboAI bots. **[Try it in the browser](https://karbo-voice.o4mr.de)**
 
 A proposal with working code, not an official KarboAI project. Bots could open a voice chat, play sound in it, and hear it when the chat allows that.
 
