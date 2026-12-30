@@ -40,9 +40,17 @@ pub enum VoiceError {
     NotHelper,
     #[error("this chat does not allow bots to listen")]
     ListeningOff,
+    #[error("this voice chat is by invitation, and the bot has none")]
+    InviteOnly,
+    #[error("bots can use voice chats only in public and private group chats")]
+    WrongChatType,
+    #[error("the bot is banned")]
+    Banned,
+    #[error("voice chats are not working at the moment")]
+    Unavailable,
     #[error("there is no open voice chat")]
     NoVoiceChat,
-    #[error("the bot is in the voice chat of another chat")]
+    #[error("the bot is already in as many voice chats as it may be at once")]
     BusyElsewhere,
     #[error("too many requests")]
     RateLimited { retry_after: Option<Duration> },
@@ -78,6 +86,10 @@ impl VoiceError {
             ("not_organizer_or_helper", _) => Self::NotHelper,
             ("listening_not_allowed", _) => Self::ListeningOff,
             ("voice_not_active", _) => Self::NoVoiceChat,
+            ("voice_invite_only", _) => Self::InviteOnly,
+            ("chat_type_not_allowed", _) => Self::WrongChatType,
+            ("bot_banned", _) => Self::Banned,
+            ("voice_unavailable", _) => Self::Unavailable,
             ("already_in_realtime", _) => Self::BusyElsewhere,
             (_, 429) => Self::RateLimited { retry_after },
             _ => Self::Refused { status, body: body.chars().take(300).collect() },
@@ -448,6 +460,7 @@ async fn source_empties() {
 fn every_refusal_has_its_name() {
     let of = |status, body: &str| VoiceError::refusal(status, body.into(), Some(Duration::from_secs(7)));
     assert!(matches!(of(409, r#"{"error":"already_in_realtime"}"#), VoiceError::BusyElsewhere));
+    assert!(matches!(of(503, r#"{"error":"voice_unavailable"}"#), VoiceError::Unavailable));
     assert!(matches!(of(429, "slow down"), VoiceError::RateLimited { retry_after: Some(d) } if d.as_secs() == 7));
     assert!(matches!(of(502, "<html>"), VoiceError::Refused { status: 502, .. }));
 }

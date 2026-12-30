@@ -44,6 +44,22 @@ class NotHelper(VoiceError):
     """Only the organizer or a helper may open or close a voice chat."""
 
 
+class InviteOnly(VoiceError):
+    """This voice chat is by invitation, and the bot has none."""
+
+
+class WrongChatType(VoiceError):
+    """Bots can use voice chats only in public and private group chats."""
+
+
+class Banned(VoiceError):
+    """The bot is banned."""
+
+
+class Unavailable(VoiceError):
+    """Voice chats are not working at the moment."""
+
+
 class ListeningOff(VoiceError):
     """This chat does not allow bots to listen."""
 
@@ -53,7 +69,7 @@ class NoVoiceChat(VoiceError):
 
 
 class BusyElsewhere(VoiceError):
-    """The bot is in the voice chat of another chat."""
+    """The bot is already in as many voice chats as it may be at once."""
 
 
 class RateLimited(VoiceError):
@@ -88,6 +104,10 @@ REFUSALS = {
     "not_organizer_or_helper": NotHelper,
     "listening_not_allowed": ListeningOff,
     "voice_not_active": NoVoiceChat,
+    "voice_invite_only": InviteOnly,
+    "chat_type_not_allowed": WrongChatType,
+    "bot_banned": Banned,
+    "voice_unavailable": Unavailable,
     "already_in_realtime": BusyElsewhere,
 }
 

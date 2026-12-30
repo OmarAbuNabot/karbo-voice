@@ -9,7 +9,7 @@ async fn loud(ear: &mut mpsc::Receiver<Sound>) -> f64 {
     while ear.try_recv().is_ok() {}
     let mut all = vec![];
     let _ = timeout(Duration::from_millis(500), async {
-        while let Some(s) = ear.recv().await { assert_eq!(s.user_id, "bot:ana"); all.extend(s.pcm); }
+        while let Some(s) = ear.recv().await { assert_eq!(s.user_id, "ana"); all.extend(s.pcm); }
     }).await;
     if all.is_empty() { return 0.0; }
     (all.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / all.len() as f64).sqrt()
@@ -33,8 +33,8 @@ async fn everything() {
     let (a, mut seen) = ana.start("rust", None).await.unwrap();
     let (tx, mut ear) = mpsc::channel(500);
     let (b, mut closed) = ben.join("rust", JoinOptions { listen_only: true, hear: Some(tx) }).await.unwrap();
-    assert_eq!(timeout(Duration::from_secs(3), seen.recv()).await.unwrap(), Some(Event::Joined("bot:ben".into())));
-    assert_eq!((a.members(), b.members()), (vec!["bot:ben".to_owned()], vec!["bot:ana".to_owned()]));
+    assert_eq!(timeout(Duration::from_secs(3), seen.recv()).await.unwrap(), Some(Event::Joined("ben".into())));
+    assert_eq!((a.members(), b.members()), (vec!["ben".to_owned()], vec!["ana".to_owned()]));
     let s = ana.status("rust").await.unwrap();
     assert!(s.active && s.members.len() == 2);
     assert!(matches!(b.play(file("long.mp3")).await, Err(VoiceError::ListenerOnly)));
@@ -68,7 +68,7 @@ async fn everything() {
     assert!(!b.is_connected());
     b.leave().await.unwrap();
     a.leave().await.unwrap();
-    assert!(!ana.status("rust").await.unwrap().members.contains(&"bot:ana".into()));
+    assert!(!ana.status("rust").await.unwrap().members.contains(&"ana".into()));
 
     // Open again, and close it for everyone.
     let (a, _) = ana.start("rust", None).await.unwrap();

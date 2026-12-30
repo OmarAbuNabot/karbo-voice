@@ -28,7 +28,7 @@ async def main():
         await asyncio.sleep(0.7)
         heard.clear()
         await asyncio.sleep(0.5)
-        assert all(user == "bot:ana" for user, _ in heard)
+        assert all(user == "ana" for user, _ in heard)
         pcm = np.frombuffer(b"".join(p for _, p in heard), "<i2").astype(float)
         return float(np.sqrt((pcm**2).mean())) if len(pcm) else 0.0
 
@@ -61,7 +61,7 @@ async def main():
         await asyncio.sleep(0.1)
         if seen:
             break
-    assert seen == ["+bot:ben"] and a.members == ["bot:ben"] and b.members == ["bot:ana"]
+    assert seen == ["+ben"] and a.members == ["ben"] and b.members == ["ana"]
     status = await ana.status("python")
     assert status["active"] and len(status["members"]) == 2
     assert await refused(b.play("x")) is kv.ListenerOnly
@@ -90,11 +90,11 @@ async def main():
     # Karbo takes the listener out.
     await (await ben.join("python")).leave()  # as a speaker: it is open now
     await asyncio.sleep(0.5)
-    assert len(closed) == 1 and not b.connected and "-bot:ben" in seen
+    assert len(closed) == 1 and not b.connected and "-ben" in seen
     await b.leave()
     await a.leave()
     await a.leave()
-    assert "bot:ana" not in (await ana.status("python"))["members"]
+    assert "ana" not in (await ana.status("python"))["members"]
 
     # Open again, and close it for everyone.
     a, closed2 = await ana.start("python"), []

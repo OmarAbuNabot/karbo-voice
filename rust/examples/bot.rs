@@ -7,16 +7,18 @@ use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
 const COMMANDS: &str = " start join listen play pause resume stop volume mute unmute who leave end ";
-type Rooms = Arc<Mutex<HashMap<String, Voice>>>;
+/// One voice for each chat, all at the same time. A slow command in one chat does not hold up the others.
+type Rooms = Arc<Mutex<HashMap<String, Arc<Mutex<Option<Voice>>>>>>;
 
 async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, command: &str, rest: &str) -> Result<String, VoiceError> {
-    let mut rooms = rooms.lock().await;
+    let room = rooms.lock().await.entry(chat.into()).or_default().clone();
+    let mut room = room.lock().await;
     // The voice chat was ended, or someone removed the bot.
-    if rooms.get(chat).is_some_and(|v| !v.is_connected()) {
-        rooms.remove(chat);
+    if room.as_ref().is_some_and(|v| !v.is_connected()) {
+        *room = None;
     }
     if matches!(command, "start" | "join" | "listen") {
-        if rooms.contains_key(chat) {
+        if room.is_some() {
             return Ok("I am already in.".into());
         }
         let (voice, _events) = if command == "start" {
@@ -24,10 +26,10 @@ async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, comman
         } else {
             api.join(chat, JoinOptions { listen_only: command == "listen", ..Default::default() }).await?
         };
-        rooms.insert(chat.into(), voice);
+        *room = Some(voice);
         return Ok("I am in.".into());
     }
-    let Some(voice) = rooms.get(chat) else {
+    let Some(voice) = room.as_ref() else {
         return Ok("Bring me in first: !start or !join".into());
     };
     match command {
@@ -43,12 +45,12 @@ async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, comman
         },
         "who" => return Ok(format!("{} here with me.", voice.members().len())),
         "end" => {
-            if let Some(voice) = rooms.remove(chat) {
+            if let Some(voice) = room.take() {
                 voice.end().await?;
             }
         }
         _ => {
-            if let Some(voice) = rooms.remove(chat) {
+            if let Some(voice) = room.take() {
                 voice.leave().await?;
             }
         }
@@ -61,7 +63,10 @@ fn explain(error: &VoiceError) -> &'static str {
         VoiceError::NotHelper => "Make me a helper of this chat first.",
         VoiceError::NoVoiceChat => "There is no voice chat yet. Write !start",
         VoiceError::ListeningOff => "The organizer has not allowed bots to listen here.",
-        VoiceError::BusyElsewhere => "I am in another voice chat right now.",
+        VoiceError::BusyElsewhere => "I am in too many voice chats already. Send me out of one first.",
+        VoiceError::InviteOnly => "This voice chat is by invitation. Invite me first.",
+        VoiceError::WrongChatType => "I can only do that in a group chat.",
+        VoiceError::Unavailable => "Voice chats are not working right now.",
         VoiceError::RateLimited { .. } => "Too fast. Try again in a moment.",
         VoiceError::Http(_) | VoiceError::Room(_) => "I could not connect. Try again.",
         VoiceError::NotConnected => "I am not in the voice chat any more. Write !join",

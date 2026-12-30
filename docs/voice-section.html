@@ -1,0 +1,205 @@
+<!-- Voice chats. Three places:
+     1. The links below go into the sidebar, after the last link of "Endpoints".
+     2. The section goes after <section id="ep-me">, before "INLINE BUTTONS".
+     3. The page's own styles and language switch do the rest. -->
+
+<!-- 1. Sidebar -->
+    <a class="nav-link" href="#ep-voice-start"><span class="nav-method post">POST</span><span class="nav-text" data-lang="en">Open a voice chat</span><span class="nav-text" data-lang="ru">Открыть голосовой чат</span></a>
+    <a class="nav-link" href="#ep-voice-join"><span class="nav-method post">POST</span><span class="nav-text" data-lang="en">Enter as a speaker</span><span class="nav-text" data-lang="ru">Войти как спикер</span></a>
+    <a class="nav-link" href="#ep-voice-listen"><span class="nav-method post">POST</span><span class="nav-text" data-lang="en">Enter as a listener</span><span class="nav-text" data-lang="ru">Войти как слушатель</span></a>
+    <a class="nav-link" href="#ep-voice-leave"><span class="nav-method post">POST</span><span class="nav-text" data-lang="en">Leave the voice chat</span><span class="nav-text" data-lang="ru">Выйти из голосового чата</span></a>
+    <a class="nav-link" href="#ep-voice-end"><span class="nav-method post">POST</span><span class="nav-text" data-lang="en">Close the voice chat</span><span class="nav-text" data-lang="ru">Закрыть голосовой чат</span></a>
+    <a class="nav-link" href="#ep-voice-status"><span class="nav-method get">GET</span><span class="nav-text" data-lang="en">Who is in the voice chat</span><span class="nav-text" data-lang="ru">Кто в голосовом чате</span></a>
+
+<!-- 2. Section -->
+<section class="section" id="voice">
+  <span class="section-anchor"></span>
+  <div data-lang="en">
+    <h2>Voice chats</h2>
+    <p>A bot can open a voice chat, play sound in it, and hear it if the chat allows that. It works in public and private group chats.</p>
+    <p>One bot can be in up to <strong>4 voice chats</strong> at the same time, one in each chat. After that comes <code class="inline-code">already_in_realtime</code> (409).</p>
+    <p><code class="inline-code">start</code>, <code class="inline-code">join</code> and <code class="inline-code">listen</code> answer with a <code class="inline-code">url</code> and a <code class="inline-code">token</code>. Connect to them with a <a href="https://docs.livekit.io">LiveKit</a> library. Sound, volume and mute then go through that connection, not through this API.</p>
+  </div>
+  <div data-lang="ru">
+    <h2>Голосовые чаты</h2>
+    <p>Бот может открыть голосовой чат, включить в нём звук и слушать его, если это разрешено в чате. Работает в публичных и приватных групповых чатах.</p>
+    <p>Один бот может быть одновременно в <strong>4 голосовых чатах</strong>, по одному на каждый чат. Дальше вернётся <code class="inline-code">already_in_realtime</code> (409).</p>
+    <p><code class="inline-code">start</code>, <code class="inline-code">join</code> и <code class="inline-code">listen</code> возвращают <code class="inline-code">url</code> и <code class="inline-code">token</code>. Подключитесь по ним с помощью библиотеки <a href="https://docs.livekit.io">LiveKit</a>. Звук, громкость и микрофон работают уже через это соединение, а не через API.</p>
+  </div>
+  <div class="info-box warn" data-lang="en"><div>Connect right away: the <code class="inline-code">token</code> is for one bot and one chat, and lasts <code class="inline-code">expires_in</code> seconds. Once connected, the bot stays in. Keep it secret and ask for a new one every time.</div></div>
+  <div class="info-box warn" data-lang="ru"><div>Подключайтесь сразу: <code class="inline-code">token</code> подходит одному боту и одному чату и действует <code class="inline-code">expires_in</code> секунд. После подключения бот остаётся в чате. Никому не показывайте токен и каждый раз запрашивайте новый.</div></div>
+  <p data-lang="en">Each of these requests can be refused with:</p>
+  <p data-lang="ru">Любой из этих запросов может вернуть ошибку:</p>
+      <table>
+        <thead><tr><th data-lang="en">Error</th><th data-lang="ru">Ошибка</th><th>HTTP</th></tr></thead>
+        <tbody>
+          <tr><td>invalid_token</td><td>401</td></tr>
+          <tr><td>bot_banned / not_in_chat / chat_type_not_allowed</td><td>403</td></tr>
+          <tr><td>voice_unavailable</td><td>503</td></tr>
+        </tbody>
+      </table>
+  <p data-lang="en"><code class="inline-code">start</code>, <code class="inline-code">join</code> and <code class="inline-code">listen</code> together: <strong>20 requests per bot per minute</strong>, then <code class="inline-code">rate_limit_exceeded</code> (429) with a <code class="inline-code">Retry-After</code> header.</p>
+  <p data-lang="ru"><code class="inline-code">start</code>, <code class="inline-code">join</code> и <code class="inline-code">listen</code> вместе: <strong>20 запросов в минуту на бота</strong>, потом <code class="inline-code">rate_limit_exceeded</code> (429) с заголовком <code class="inline-code">Retry-After</code>.</p>
+
+<!-- ── POST /bot/chat/{chat_id}/voice/start ── -->
+  <div class="endpoint-card" id="ep-voice-start">
+    <span class="section-anchor"></span>
+    <div class="ep-header">
+      <span class="ep-method post">POST</span>
+      <span class="ep-path">/bot/chat/{chat_id}/voice/start</span>
+      <span class="ep-desc" data-lang="en">Open a voice chat</span>
+      <span class="ep-desc" data-lang="ru">Открыть голосовой чат</span>
+    </div>
+    <div class="ep-body">
+      <div data-lang="en"><p>Open a voice chat and enter it as a speaker. If one is open already, the bot just enters. The bot must have the <strong>helper</strong> role or be the chat organizer.</p></div>
+      <div data-lang="ru"><p>Открывает голосовой чат, бот входит в него как спикер. Если чат уже открыт, бот просто входит. Бот должен быть <strong>помощником</strong> или организатором.</p></div>
+      <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
+<pre>{
+  "<span class="key">url</span>": "<span class="str">wss://voice.example.com</span>",
+  "<span class="key">token</span>": "<span class="str">eyJhbGciOi...</span>",
+  "<span class="key">room</span>": "<span class="str">chat-uuid</span>",
+  "<span class="key">role</span>": "<span class="str">speaker</span>",
+  "<span class="key">expires_in</span>": <span class="num">30</span>
+}</pre>
+      <table>
+        <thead><tr><th data-lang="en">Error</th><th data-lang="ru">Ошибка</th><th>HTTP</th></tr></thead>
+        <tbody>
+          <tr><td>not_organizer_or_helper</td><td>403</td></tr>
+          <tr><td>already_in_realtime</td><td>409</td></tr>
+        </tbody>
+      </table>
+      <div class="code-label">cURL</div>
+<pre>curl -X POST https://api.karboai.com/bot/chat/CHAT_ID/voice/start \
+  -H "Bot-Token: YOUR_TOKEN"</pre>
+      <div class="code-label">Python</div>
+<pre>api = KarboVoice("YOUR_TOKEN")
+
+voice = await api.start(chat_id)
+await voice.play("song.mp3")
+await voice.wait()
+await voice.end()</pre>
+    </div>
+  </div>
+
+<!-- ── POST /bot/chat/{chat_id}/voice/join ── -->
+  <div class="endpoint-card" id="ep-voice-join">
+    <span class="section-anchor"></span>
+    <div class="ep-header">
+      <span class="ep-method post">POST</span>
+      <span class="ep-path">/bot/chat/{chat_id}/voice/join</span>
+      <span class="ep-desc" data-lang="en">Enter as a speaker</span>
+      <span class="ep-desc" data-lang="ru">Войти как спикер</span>
+    </div>
+    <div class="ep-body">
+      <div data-lang="en"><p>Enter an open voice chat with a microphone. If <code class="inline-code">voice_invite_only</code> is on, the bot needs an invitation, unless it is a helper or the organizer.</p></div>
+      <div data-lang="ru"><p>Бот входит в открытый голосовой чат с микрофоном. Если включён <code class="inline-code">voice_invite_only</code>, нужно приглашение. Помощнику и организатору оно не нужно.</p></div>
+      <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
+<pre>{
+  "<span class="key">url</span>": "<span class="str">wss://voice.example.com</span>",
+  "<span class="key">token</span>": "<span class="str">eyJhbGciOi...</span>",
+  "<span class="key">room</span>": "<span class="str">chat-uuid</span>",
+  "<span class="key">role</span>": "<span class="str">speaker</span>",
+  "<span class="key">expires_in</span>": <span class="num">30</span>
+}</pre>
+      <table>
+        <thead><tr><th data-lang="en">Error</th><th data-lang="ru">Ошибка</th><th>HTTP</th></tr></thead>
+        <tbody>
+          <tr><td>voice_not_active</td><td>409</td></tr>
+          <tr><td>voice_invite_only</td><td>403</td></tr>
+          <tr><td>already_in_realtime</td><td>409</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<!-- ── POST /bot/chat/{chat_id}/voice/listen ── -->
+  <div class="endpoint-card" id="ep-voice-listen">
+    <span class="section-anchor"></span>
+    <div class="ep-header">
+      <span class="ep-method post">POST</span>
+      <span class="ep-path">/bot/chat/{chat_id}/voice/listen</span>
+      <span class="ep-desc" data-lang="en">Enter as a listener</span>
+      <span class="ep-desc" data-lang="ru">Войти как слушатель</span>
+    </div>
+    <div class="ep-body">
+      <div data-lang="en"><p>Enter an open voice chat without a microphone. Works only if the organizer has allowed bots to listen in this chat. It is off by default.</p></div>
+      <div data-lang="ru"><p>Бот входит в открытый голосовой чат без микрофона. Работает, только если организатор разрешил ботам слушать этот чат. По умолчанию это выключено.</p></div>
+      <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
+<pre>{
+  "<span class="key">url</span>": "<span class="str">wss://voice.example.com</span>",
+  "<span class="key">token</span>": "<span class="str">eyJhbGciOi...</span>",
+  "<span class="key">room</span>": "<span class="str">chat-uuid</span>",
+  "<span class="key">role</span>": "<span class="str">listener</span>",
+  "<span class="key">expires_in</span>": <span class="num">30</span>
+}</pre>
+      <table>
+        <thead><tr><th data-lang="en">Error</th><th data-lang="ru">Ошибка</th><th>HTTP</th></tr></thead>
+        <tbody>
+          <tr><td>listening_not_allowed</td><td>403</td></tr>
+          <tr><td>voice_not_active</td><td>409</td></tr>
+          <tr><td>already_in_realtime</td><td>409</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<!-- ── POST /bot/chat/{chat_id}/voice/leave ── -->
+  <div class="endpoint-card" id="ep-voice-leave">
+    <span class="section-anchor"></span>
+    <div class="ep-header">
+      <span class="ep-method post">POST</span>
+      <span class="ep-path">/bot/chat/{chat_id}/voice/leave</span>
+      <span class="ep-desc" data-lang="en">Leave the voice chat</span>
+      <span class="ep-desc" data-lang="ru">Выйти из голосового чата</span>
+    </div>
+    <div class="ep-body">
+      <div data-lang="en"><p>The voice chat goes on for everyone else. Safe to call again when the bot is already out.</p></div>
+      <div data-lang="ru"><p>Для остальных голосовой чат продолжается. Можно вызвать ещё раз, даже если бот уже вышел.</p></div>
+      <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
+<pre>{ "<span class="key">ok</span>": <span class="kw">true</span> }</pre>
+    </div>
+  </div>
+
+<!-- ── POST /bot/chat/{chat_id}/voice/end ── -->
+  <div class="endpoint-card" id="ep-voice-end">
+    <span class="section-anchor"></span>
+    <div class="ep-header">
+      <span class="ep-method post">POST</span>
+      <span class="ep-path">/bot/chat/{chat_id}/voice/end</span>
+      <span class="ep-desc" data-lang="en">Close the voice chat</span>
+      <span class="ep-desc" data-lang="ru">Закрыть голосовой чат</span>
+    </div>
+    <div class="ep-body">
+      <div data-lang="en"><p>Close the voice chat for <strong>everyone</strong>. The bot must have the <strong>helper</strong> role or be the chat organizer.</p></div>
+      <div data-lang="ru"><p>Закрывает голосовой чат для <strong>всех</strong>. Бот должен быть <strong>помощником</strong> или организатором.</p></div>
+      <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
+<pre>{ "<span class="key">ok</span>": <span class="kw">true</span> }</pre>
+      <table>
+        <thead><tr><th data-lang="en">Error</th><th data-lang="ru">Ошибка</th><th>HTTP</th></tr></thead>
+        <tbody>
+          <tr><td>not_organizer_or_helper</td><td>403</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<!-- ── GET /bot/chat/{chat_id}/voice/status ── -->
+  <div class="endpoint-card" id="ep-voice-status">
+    <span class="section-anchor"></span>
+    <div class="ep-header">
+      <span class="ep-method get">GET</span>
+      <span class="ep-path">/bot/chat/{chat_id}/voice/status</span>
+      <span class="ep-desc" data-lang="en">Who is in the voice chat</span>
+      <span class="ep-desc" data-lang="ru">Кто в голосовом чате</span>
+    </div>
+    <div class="ep-body">
+      <div data-lang="en"><p>Tells whether a voice chat is open, and the user IDs of everyone in it. The bot does not have to be in the voice chat.</p></div>
+      <div data-lang="ru"><p>Показывает, открыт ли голосовой чат, и ID всех, кто в нём. Самому боту входить не нужно.</p></div>
+      <div class="code-label"><span data-lang="en">Response</span><span data-lang="ru">Ответ</span></div>
+<pre>{
+  "<span class="key">active</span>": <span class="kw">true</span>,
+  "<span class="key">members</span>": ["user-uuid", "bot-uuid"]
+}</pre>
+    </div>
+  </div>
+</section>

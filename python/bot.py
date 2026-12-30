@@ -4,19 +4,24 @@
 """
 import asyncio
 import os
+from collections import defaultdict
 
 import karbo
 
 import karbo_voice as kv
 
 TOKEN, SOUND = os.environ["KARBO_TOKEN"], os.environ["SOUND"]
-api, rooms, busy = kv.KarboVoice(TOKEN), {}, asyncio.Lock()
+# One voice for each chat, all at the same time. The lock is only for the commands of one chat.
+api, rooms, busy = kv.KarboVoice(TOKEN), {}, defaultdict(asyncio.Lock)
 COMMANDS = "start join listen play pause resume stop volume mute unmute who leave end".split()
 ANSWERS = {
     kv.NotHelper: "Make me a helper of this chat first.",
     kv.NoVoiceChat: "There is no voice chat yet. Write !start",
     kv.ListeningOff: "The organizer has not allowed bots to listen here.",
-    kv.BusyElsewhere: "I am in another voice chat right now.",
+    kv.BusyElsewhere: "I am in too many voice chats already. Send me out of one first.",
+    kv.InviteOnly: "This voice chat is by invitation. Invite me first.",
+    kv.WrongChatType: "I can only do that in a group chat.",
+    kv.Unavailable: "Voice chats are not working right now.",
     kv.RateLimited: "Too fast. Try again in a moment.",
     kv.ConnectionFailed: "I could not connect. Try again.",
     kv.NotConnected: "I am not in the voice chat any more. Write !join",
@@ -77,7 +82,7 @@ async def main():
                 if msg.user_id != chat.creator_user_id and msg.user_id not in chat.helper_ids:
                     text = "Only the organizer and helpers can do that."
                 else:
-                    async with busy:
+                    async with busy[msg.chat_id]:
                         text = await answer(msg.chat_id, command, rest.strip())
             except kv.VoiceError as error:
                 print(repr(error))
