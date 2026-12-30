@@ -16,7 +16,7 @@ await player.pause(chat_id)
 await player.leave(chat_id)
 ```
 
-That is all. The bot token and the chat id are the only things they need. The library opens or joins the voice chat, fetches the LiveKit token, connects, comes back if the bot was put out, and keeps several chats apart. Rust is the same: `player.play(chat_id, "song.mp3").await?`.
+That is all. The bot token and the chat id are the only things they need. The library opens or joins the voice chat, fetches the LiveKit token, connects, connects again at the next `play` if the connection was lost, and keeps several chats apart. Rust is the same: `player.play(chat_id, "song.mp3").await?`.
 
 ## How it works
 
