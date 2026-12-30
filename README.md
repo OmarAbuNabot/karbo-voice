@@ -6,8 +6,6 @@ A proposal with working code, not an official KarboAI project. Bots could open a
 
 The bot side is done, in Python and in Rust. Karbo's side is six small endpoints: their code is here too, with the docs for them.
 
-> The endpoints do not exist yet. The code here ran only against a LiveKit server on one computer, never against Karbo. No user account is involved, only the bot token.
-
 ## What a bot developer writes
 
 ```python
