@@ -74,7 +74,9 @@ async fn everything() {
     let (a, _) = ana.start("rust", None).await.unwrap();
     let (b, mut closed) = ben.join("rust", Default::default()).await.unwrap();
     a.end().await.unwrap();
-    assert!(matches!(timeout(Duration::from_secs(5), closed.recv()).await.unwrap(), Some(Event::Closed(_))));
+    // Perhaps after the news that ana left.
+    timeout(Duration::from_secs(5), async { while !matches!(closed.recv().await.unwrap(), Event::Closed(_)) {} }).await.unwrap();
+    assert!(!b.is_connected());
     assert!(!ana.status("rust").await.unwrap().active);
     b.leave().await.unwrap();
 }
