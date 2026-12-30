@@ -21,7 +21,11 @@ echo "not a song" > "$D/broken.mp3"
 trap 'kill $A $B 2>/dev/null; rm -r "$D"' EXIT
 sleep 2; bad=0
 case $1 in ""|server) timeout 50 "$PYTHON" tests/test_server.py || bad=1;; esac
-case $1 in ""|python) timeout 50 "$PYTHON" tests/test_voice.py || bad=1;; esac
-case $1 in ""|rust) (cd rust && timeout "${T:-600}" cargo test --test voice -- --nocapture) || bad=1;; esac
+case $1 in ""|python) timeout 50 "$PYTHON" tests/test_voice.py || bad=1
+    KARBO_TOKEN=token-ana CHAT=python SOUND=$D/short.wav timeout 40 "$PYTHON" python/all_commands.py | tee "$D/py.txt"
+    grep -q "to the end: True" "$D/py.txt" || bad=1;; esac
+case $1 in ""|rust) (cd rust && timeout "${T:-600}" cargo test --test voice -- --nocapture) || bad=1
+    (cd rust && KARBO_TOKEN=token-ana CHAT=rust SOUND=$D/short.wav timeout "${T:-600}" cargo run -q --example all_commands) | tee "$D/rs.txt"
+    grep -q "to the end: true" "$D/rs.txt" || bad=1;; esac
 [ $bad = 0 ] || tail -n 5 "$D/lk.log" "$D/ref.log"
 exit $bad

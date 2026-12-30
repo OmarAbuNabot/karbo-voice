@@ -1,6 +1,8 @@
-# Voice chats for KarboAI bots
+# karbo-voice
 
-A proposal with working code. Bots could open a voice chat, play sound in it, and hear it when the chat allows that.
+Voice chats for KarboAI bots. **[Try it in the browser](https://omarabunabot.github.io/karbo-voice/)**
+
+A proposal with working code, not an official KarboAI project. Bots could open a voice chat, play sound in it, and hear it when the chat allows that.
 
 The bot side is done, in Python and in Rust. Karbo's side is six small endpoints: their code is here too, with the docs for them.
 
@@ -16,7 +18,7 @@ await player.pause(chat_id)
 await player.leave(chat_id)
 ```
 
-That is all. The bot token and the chat id are the only things they need. The library opens or joins the voice chat, fetches the LiveKit token, connects, connects again at the next `play` if the connection was lost, and keeps several chats apart. Rust is the same: `player.play(chat_id, "song.mp3").await?`.
+That is all: `python/all_commands.py` and `rust/examples/all_commands.rs` go through every command. The bot token and the chat id are the only things they need. The library opens or joins the voice chat, fetches the LiveKit token, connects, connects again at the next `play` if the connection was lost, and keeps several chats apart. Rust is the same: `player.play(chat_id, "song.mp3").await?`.
 
 ## How it works
 
@@ -150,7 +152,7 @@ Files:
 - `python/karbo_voice.py`: the library. `python/bot.py`: a bot with commands.
 - `rust/src/lib.rs`: the library. `rust/examples/bot.rs`: the same bot. It can move into karbo-rs as an optional `voice` feature, so bots without voice do not have to build LiveKit.
 - `server/voice.py`: the rules and the tokens. `server/app.py`: the six routes, and a make-believe Karbo to try them.
-- `docs/voice-section.html`: the section for your docs page.
+- `docs/voice-section.html`: the section for your docs page. `docs/index.html`: the website, which shows that section and a demo.
 
 The bots answer `!start !play !pause !resume !stop !volume 50 !mute !unmute !who !leave !end`. Only the organizer and helpers of the chat can use them.
 

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Karbo Voice</title>
+<meta name="description" content="Voice chats for KarboAI bots: one call to play a song. Try every command in the browser. A community proposal.">
+<meta property="og:title" content="Karbo Voice">
+<meta property="og:description" content="Voice chats for KarboAI bots, with one call to play a song. Try every command in the browser.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%236e4bf2'/%3E%3Cpath d='M8 13v6M13 9v14M19 6v20M24 12v8' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header>
+  <div class="note">
+    <span data-lang="en">A community proposal, not an official KarboAI page. The endpoints do not exist yet.</span>
+    <span data-lang="ru">Предложение сообщества, не официальная страница KarboAI. Этих методов пока нет.</span>
+  </div>
+  <div class="bar">
+    <a class="logo" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#6e4bf2"/><path d="M8 13v6M13 9v14M19 6v20M24 12v8" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>Karbo Voice</a>
+    <div class="right">
+      <a class="git" href="https://github.com/OmarAbuNabot/karbo-voice">GitHub</a>
+      <div class="lang"><button type="button" data-set="en" aria-pressed="true">EN</button><button type="button" data-set="ru" aria-pressed="false">RU</button></div>
+    </div>
+  </div>
+</header>
+
+<section class="hero" id="top">
+  <div class="intro">
+    <h1><span data-lang="en">Voice chats for your bot, in one line</span><span data-lang="ru">Голосовые чаты для бота в одну строку</span></h1>
+    <div>
+    <p data-lang="en">You bring the bot token and the chat ID. The library opens the voice chat, connects and plays.</p>
+    <p data-lang="ru">Нужны только токен бота и ID чата. Библиотека сама откроет голосовой чат, подключится и включит звук.</p>
+    <p class="hint" data-lang="en">Press the commands. The sound is real, the voice chat is only a demo in your browser.</p>
+    <p class="hint" data-lang="ru">Нажимайте команды. Звук настоящий, а голосовой чат — только демонстрация в браузере.</p>
+    </div>
+  </div>
+
+  <div class="demo">
+    <div class="room" id="room">
+      <div class="seats" id="seats"></div>
+      <p class="state" id="state" aria-live="polite"></p>
+      <div class="song" aria-hidden="true"><i id="time"></i></div>
+    </div>
+    <div class="code-side">
+      <div class="tabs"><button type="button" data-code="py" aria-pressed="true">Python</button><button type="button" data-code="rs" aria-pressed="false">Rust</button><button type="button" id="clear"><span data-lang="en">Clear</span><span data-lang="ru">Очистить</span></button></div>
+      <div class="log" id="log" tabindex="0" aria-label="Code"></div>
+    </div>
+    <div class="keys" id="keys">
+      <button type="button" class="big" data-do="play">play</button>
+      <button type="button" data-do="start">start</button>
+      <button type="button" data-do="pause">pause</button>
+      <button type="button" data-do="resume">resume</button>
+      <button type="button" data-do="stop">stop</button>
+      <button type="button" data-do="mute">mute</button>
+      <button type="button" data-do="unmute">unmute</button>
+      <button type="button" data-do="members">members</button>
+      <button type="button" data-do="wait">wait</button>
+      <button type="button" data-do="leave">leave</button>
+      <button type="button" data-do="end">end</button>
+      <label for="vol">volume <output id="volout">100</output><input id="vol" type="range" min="0" max="100" step="5" value="100"></label>
+    </div>
+  </div>
+</section>
+
+<div class="wrap"><nav id="nav" aria-label="Endpoints"></nav><main id="docs"></main></div>
+<script src="site.js"></script>
+</body>
+</html>
