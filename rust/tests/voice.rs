@@ -21,15 +21,14 @@ async fn everything() {
     let dir = std::env::var("SOUNDS").unwrap();
     let file = |n: &str| format!("{dir}/{n}");
     let (ana, ben) = (KarboVoice::with_url("token-ana", &url).unwrap(), KarboVoice::with_url("token-ben", &url).unwrap());
-    let status = |e: VoiceError| match e { VoiceError::Refused { status, .. } => status, e => panic!("{e}") };
 
     assert!(!ana.status("rust").await.unwrap().active);
-    assert_eq!(status(ben.join("rust", JoinOptions { listen_only: true, hear: None }).await.err().unwrap()), 409);
-    assert_eq!(status(ben.start("rust", None).await.err().unwrap()), 403, "ben is no helper");
-    assert_eq!(status(ben.join("rust", Default::default()).await.err().unwrap()), 409);
-    assert_eq!(status(ana.join("elsewhere", Default::default()).await.err().unwrap()), 403);
-    assert_eq!(status(ana.join("quiet/../rust", Default::default()).await.err().unwrap()), 403);
-    assert_eq!(status(KarboVoice::with_url("wrong", &url).unwrap().status("rust").await.unwrap_err()), 401);
+    assert!(matches!(ben.join("rust", JoinOptions { listen_only: true, hear: None }).await.err().unwrap(), VoiceError::NoVoiceChat));
+    assert!(matches!(ben.start("rust", None).await.err().unwrap(), VoiceError::NotHelper));
+    assert!(matches!(ben.join("rust", Default::default()).await.err().unwrap(), VoiceError::NoVoiceChat));
+    assert!(matches!(ana.join("elsewhere", Default::default()).await.err().unwrap(), VoiceError::NotInChat));
+    assert!(matches!(ana.join("quiet/../rust", Default::default()).await.err().unwrap(), VoiceError::NotInChat));
+    assert!(matches!(KarboVoice::with_url("wrong", &url).unwrap().status("rust").await.unwrap_err(), VoiceError::BadToken));
 
     let (a, mut seen) = ana.start("rust", None).await.unwrap();
     let (tx, mut ear) = mpsc::channel(500);
@@ -39,6 +38,7 @@ async fn everything() {
     let s = ana.status("rust").await.unwrap();
     assert!(s.active && s.members.len() == 2);
     assert!(matches!(b.play(file("long.mp3")).await, Err(VoiceError::ListenerOnly)));
+    assert!(matches!(a.play(file("nothing.mp3")).await, Err(VoiceError::BadFile)));
 
     a.play(file("long.mp3")).await.unwrap();
     let full = loud(&mut ear).await;

@@ -6,9 +6,10 @@ use karbo_voice::{JoinOptions, KarboVoice, Voice, VoiceError};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
+const COMMANDS: &str = " start join listen play pause resume stop volume mute unmute who leave end ";
 type Rooms = Arc<Mutex<HashMap<String, Voice>>>;
 
-async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, command: &str, rest: &str) -> Result<Option<String>, VoiceError> {
+async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, command: &str, rest: &str) -> Result<String, VoiceError> {
     let mut rooms = rooms.lock().await;
     // The voice chat was ended, or someone removed the bot.
     if rooms.get(chat).is_some_and(|v| !v.is_connected()) {
@@ -16,7 +17,7 @@ async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, comman
     }
     if matches!(command, "start" | "join" | "listen") {
         if rooms.contains_key(chat) {
-            return Ok(Some("I am already in.".into()));
+            return Ok("I am already in.".into());
         }
         let (voice, _events) = if command == "start" {
             api.start(chat, None).await?
@@ -24,13 +25,10 @@ async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, comman
             api.join(chat, JoinOptions { listen_only: command == "listen", ..Default::default() }).await?
         };
         rooms.insert(chat.into(), voice);
-        return Ok(Some("I am in.".into()));
-    }
-    if !matches!(command, "play" | "pause" | "resume" | "stop" | "volume" | "mute" | "unmute" | "who" | "leave" | "end") {
-        return Ok(None);
+        return Ok("I am in.".into());
     }
     let Some(voice) = rooms.get(chat) else {
-        return Ok(Some("Bring me in first: !start or !join".into()));
+        return Ok("Bring me in first: !start or !join".into());
     };
     match command {
         "play" => voice.play(sound).await?,
@@ -41,9 +39,9 @@ async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, comman
         "unmute" => voice.unmute(),
         "volume" => match rest.parse() {
             Ok(percent) => voice.set_volume(percent),
-            Err(_) => return Ok(Some("Write a number from 0 to 100: !volume 50".into())),
+            Err(_) => return Ok("Write a number from 0 to 100: !volume 50".into()),
         },
-        "who" => return Ok(Some(format!("{} here with me.", voice.members().len()))),
+        "who" => return Ok(format!("{} here with me.", voice.members().len())),
         "end" => {
             if let Some(voice) = rooms.remove(chat) {
                 voice.end().await?;
@@ -55,7 +53,22 @@ async fn answer(api: &KarboVoice, rooms: &Rooms, sound: &str, chat: &str, comman
             }
         }
     }
-    Ok(Some("Done.".into()))
+    Ok("Done.".into())
+}
+
+fn explain(error: &VoiceError) -> &'static str {
+    match error {
+        VoiceError::NotHelper => "Make me a helper of this chat first.",
+        VoiceError::NoVoiceChat => "There is no voice chat yet. Write !start",
+        VoiceError::ListeningOff => "The organizer has not allowed bots to listen here.",
+        VoiceError::BusyElsewhere => "I am in another voice chat right now.",
+        VoiceError::RateLimited { .. } => "Too fast. Try again in a moment.",
+        VoiceError::Http(_) | VoiceError::Room(_) => "I could not connect. Try again.",
+        VoiceError::NotConnected => "I am not in the voice chat any more. Write !join",
+        VoiceError::ListenerOnly => "I am only listening. Write !leave, then !join",
+        VoiceError::BadFile => "I cannot play this file.",
+        _ => "That did not work.",
+    }
 }
 
 #[tokio::main]
@@ -71,18 +84,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return;
             }
             let Some((command, rest)) = message.command("!") else { return };
-            let text = match answer(&api, &rooms, &sound, &message.chat_id, command, rest).await {
-                Ok(None) => return,
-                Ok(Some(text)) => text,
-                Err(error) => {
-                    eprintln!("{error}");
-                    match error {
-                        VoiceError::Refused { status: 409, .. } => "There is no voice chat yet. Open one, or write !start",
-                        VoiceError::Refused { body, .. } if body.contains("not_organizer_or_helper") => "Make me a helper first.",
-                        _ => "That did not work.",
-                    }
-                    .into()
+            if !COMMANDS.split_whitespace().any(|c| c == command) {
+                return;
+            }
+            // The person has to be the organizer or a helper too, not only the bot.
+            let text = match bot.get_chat(&message.chat_id).await {
+                Err(error) => return eprintln!("could not look at the chat: {error}"),
+                Ok(chat) if chat.creator_user_id != message.user_id && !chat.helper_ids.contains(&message.user_id) => {
+                    "Only the organizer and helpers can do that.".into()
                 }
+                Ok(_) => answer(&api, &rooms, &sound, &message.chat_id, command, rest).await.unwrap_or_else(|error| {
+                    eprintln!("{error}");
+                    explain(&error).into()
+                }),
             };
             if let Err(error) = bot.reply(&message, text.as_str()).await {
                 eprintln!("could not answer: {error}");

@@ -32,22 +32,57 @@ const FRAME: usize = RATE as usize / 50;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VoiceError {
+    #[error("the bot token is wrong")]
+    BadToken,
+    #[error("the bot is not in this chat")]
+    NotInChat,
+    #[error("only the organizer or a helper may open or close a voice chat")]
+    NotHelper,
+    #[error("this chat does not allow bots to listen")]
+    ListeningOff,
+    #[error("there is no open voice chat")]
+    NoVoiceChat,
+    #[error("the bot is in the voice chat of another chat")]
+    BusyElsewhere,
+    #[error("too many requests")]
+    RateLimited { retry_after: Option<Duration> },
+    /// Any other answer of Karbo that is not a yes.
     #[error("Karbo answered {status}: {body}")]
     Refused { status: u16, body: String },
-    #[error(transparent)]
+    #[error("Karbo could not be reached: {0}")]
     Http(#[from] reqwest::Error),
     #[error("could not enter the voice chat: {0}")]
     Room(String),
-    #[error("the bot is here as a listener")]
+    #[error("the bot entered as a listener, so it has no microphone")]
     ListenerOnly,
-    #[error("the bot is not in the voice chat")]
+    #[error("the bot is not in the voice chat any more")]
     NotConnected,
     #[error("ffmpeg could not start: {0}")]
     Ffmpeg(std::io::Error),
-    #[error("ffmpeg could not read the file")]
+    #[error("the file is missing, or it has no sound that ffmpeg can read")]
     BadFile,
     #[error("invalid address or chat id")]
     BadAddress,
+}
+impl VoiceError {
+    /// The error for an answer of Karbo that is not a yes.
+    fn refusal(status: u16, body: String, retry_after: Option<Duration>) -> Self {
+        #[derive(Deserialize)]
+        struct Reason {
+            error: String,
+        }
+        let code = serde_json::from_str::<Reason>(&body).map(|r| r.error).unwrap_or_default();
+        match (code.as_str(), status) {
+            ("invalid_token", _) | (_, 401) => Self::BadToken,
+            ("not_in_chat", _) => Self::NotInChat,
+            ("not_organizer_or_helper", _) => Self::NotHelper,
+            ("listening_not_allowed", _) => Self::ListeningOff,
+            ("voice_not_active", _) => Self::NoVoiceChat,
+            ("already_in_realtime", _) => Self::BusyElsewhere,
+            (_, 429) => Self::RateLimited { retry_after },
+            _ => Self::Refused { status, body: body.chars().take(300).collect() },
+        }
+    }
 }
 pub type Result<T> = std::result::Result<T, VoiceError>;
 
@@ -123,8 +158,9 @@ impl KarboVoice {
             return Ok(answer);
         }
         let status = answer.status().as_u16();
-        let body = answer.text().await.unwrap_or_default().chars().take(300).collect();
-        Err(VoiceError::Refused { status, body })
+        let wait = answer.headers().get("Retry-After").and_then(|v| v.to_str().ok()?.parse().ok());
+        let body = answer.text().await.unwrap_or_default();
+        Err(VoiceError::refusal(status, body, wait.map(Duration::from_secs)))
     }
     async fn json<T: DeserializeOwned>(&self, method: Method, chat_id: &str, action: &str) -> Result<T> {
         Ok(self.call(method, chat_id, action).await?.json().await?)
@@ -275,6 +311,9 @@ impl Voice {
         if !self.is_connected() {
             return Err(VoiceError::NotConnected);
         }
+        if !file.as_ref().is_file() {
+            return Err(VoiceError::BadFile);
+        }
         let mut input = OsString::from("file:");
         input.push(file.as_ref());
         let decoder = Command::new("ffmpeg")
@@ -403,4 +442,12 @@ async fn feed(mut decoder: Child, source: NativeAudioSource, mut control: watch:
 /// Lets the queue, 200 ms at most, play out.
 async fn source_empties() {
     tokio::time::sleep(Duration::from_millis(200)).await;
+}
+
+#[test]
+fn every_refusal_has_its_name() {
+    let of = |status, body: &str| VoiceError::refusal(status, body.into(), Some(Duration::from_secs(7)));
+    assert!(matches!(of(409, r#"{"error":"already_in_realtime"}"#), VoiceError::BusyElsewhere));
+    assert!(matches!(of(429, "slow down"), VoiceError::RateLimited { retry_after: Some(d) } if d.as_secs() == 7));
+    assert!(matches!(of(502, "<html>"), VoiceError::Refused { status: 502, .. }));
 }

@@ -27,12 +27,19 @@ As far as we know, Karbo's voice chats run on LiveKit. If that is wrong, please 
 
 The names are only a suggestion. `server/reference.py` has all six in about 140 lines, and the tests use it.
 
-| Refusal | When |
-|---|---|
-| `401` | wrong bot token |
-| `403` | the bot is not in this chat, or may not speak or listen here |
-| `403` `not_organizer_or_helper` | `start` or `end`, but the bot is neither, as in the app |
-| `409` `voice_not_active` | `join` or `listen`, but there is no voice chat |
+Refusals come as `{"error": "..."}`. Both libraries turn each one into its own error, so a bot can tell people what is wrong:
+
+| Refusal | When | In Python and Rust |
+|---|---|---|
+| `401 invalid_token` | wrong bot token | `BadToken` |
+| `403 not_in_chat` | the bot is not in this chat | `NotInChat` |
+| `403 not_organizer_or_helper` | `start` or `end`, but the bot is neither, as in the app | `NotHelper` |
+| `403 listening_not_allowed` | `listen`, but the chat does not allow it | `ListeningOff` |
+| `409 voice_not_active` | `join` or `listen`, but there is no voice chat | `NoVoiceChat` |
+| `409 already_in_realtime` | the bot is in another voice chat, if only one is allowed | `BusyElsewhere` |
+| `429` | too many requests | `RateLimited` |
+
+The rest is found by the libraries themselves: no connection, removed from the voice chat, no microphone as a listener, a missing or broken file, no ffmpeg.
 
 What goes into the LiveKit token:
 
@@ -81,7 +88,7 @@ Files:
 - `rust/src/lib.rs`: the library. `rust/examples/bot.rs`: the same bot. It can move into karbo-rs as an optional `voice` feature, so bots without voice do not have to build LiveKit.
 - `server/reference.py`: the six endpoints.
 
-The bots answer `!start !join !listen !play !pause !resume !stop !volume 50 !mute !unmute !who !leave !end`. They let everyone use the commands, so check who is asking in a real bot.
+The bots answer `!start !join !listen !play !pause !resume !stop !volume 50 !mute !unmute !who !leave !end`. Only the organizer and helpers of the chat can use them.
 
 ## Try it
 

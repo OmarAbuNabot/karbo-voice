@@ -6,6 +6,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../python"))
+import karbo_voice as kv  # noqa: E402
 from karbo_voice import KarboVoice, VoiceError  # noqa: E402
 
 URL, SOUNDS = os.environ["KARBO_URL"], os.environ["SOUNDS"]
@@ -15,7 +16,8 @@ async def refused(what):
     try:
         await what
     except VoiceError as error:
-        return error.status or str(error)
+        assert str(error)
+        return type(error)
     raise AssertionError("it was allowed")
 
 
@@ -31,12 +33,27 @@ async def main():
         return float(np.sqrt((pcm**2).mean())) if len(pcm) else 0.0
 
     assert not (await ana.status("python"))["active"]
-    assert await refused(ben.join("python", listen_only=True)) == 409
-    assert await refused(ben.start("python")) == 403, "ben is no helper"
-    assert await refused(ben.join("python")) == 409
-    assert await refused(ana.join("elsewhere")) == 403
-    assert await refused(ana.join("quiet/../python")) == 403
-    assert await refused(KarboVoice("wrong", URL).status("python")) == 401
+    assert await refused(ben.join("python", listen_only=True)) is kv.NoVoiceChat
+    assert await refused(ben.start("python")) is kv.NotHelper
+    assert await refused(ben.join("python")) is kv.NoVoiceChat
+    assert await refused(ana.join("elsewhere")) is kv.NotInChat
+    assert await refused(ana.join("quiet/../python")) is kv.NotInChat
+    assert await refused(KarboVoice("wrong", URL).status("python")) is kv.BadToken
+    assert await refused(KarboVoice("x", "http://127.0.0.1:9").status("python")) is kv.ConnectionFailed
+    busy = kv.refusal(409, '{"error": "already_in_realtime"}')
+    assert type(busy) is kv.BusyElsewhere and (busy.status, busy.code) == (409, "already_in_realtime")
+    slow = kv.refusal(429, "slow down", "7")
+    assert type(slow) is kv.RateLimited and slow.retry_after == 7
+    assert type(kv.refusal(502, "<html>")) is VoiceError and type(kv.refusal(400, '{"error": {}}')) is VoiceError
+
+    # The voice server does not know the ticket.
+    broken, ask = KarboVoice("token-ana", URL), ana._call
+
+    async def bad_ticket(method, chat, action):
+        return {**await ask(method, chat, action), "token": "nonsense"}
+
+    broken._call = bad_ticket
+    assert await refused(broken.start("python")) is kv.ConnectionFailed
 
     a = await ana.start("python", on_join=lambda u: seen.append("+" + u), on_leave=lambda u: seen.append("-" + u))
     b = await ben.join("python", listen_only=True, on_audio=lambda u, p: heard.append((u, p)), on_close=closed.append)
@@ -47,7 +64,8 @@ async def main():
     assert seen == ["+bot:ben"] and a.members == ["bot:ben"] and b.members == ["bot:ana"]
     status = await ana.status("python")
     assert status["active"] and len(status["members"]) == 2
-    assert "listener" in await refused(b.play("x"))
+    assert await refused(b.play("x")) is kv.ListenerOnly
+    assert await refused(a.play(f"{SOUNDS}/nothing.mp3")) is kv.BadFile
 
     await a.play(f"{SOUNDS}/long.mp3")
     full = await loud()
@@ -64,7 +82,7 @@ async def main():
     await a.play(f"{SOUNDS}/short.wav")
     assert await a.wait() is True
     await a.play(f"{SOUNDS}/broken.mp3")
-    assert "read the file" in await refused(a.wait())
+    assert await refused(a.wait()) is kv.BadFile
     await a.play(f"{SOUNDS}/long.mp3"); a.pause()
     await a.play(f"{SOUNDS}/short.wav")
     assert await asyncio.wait_for(a.wait(), 5) is True, "a new file is not paused"
@@ -81,9 +99,10 @@ async def main():
     # Open again, and close it for everyone.
     a, closed2 = await ana.start("python"), []
     b = await ben.join("python", on_close=closed2.append)
-    assert await refused(b.end()) == 403 and b.connected
+    assert await refused(b.end()) is kv.NotHelper and b.connected
     await a.end()
     await asyncio.sleep(0.5)
+    assert await refused(a.play(f"{SOUNDS}/short.wav")) is kv.NotConnected
     assert len(closed2) == 1 and not b.connected and not (await ana.status("python"))["active"]
     await b.leave()
     left = [t for t in asyncio.all_tasks() if "Voice." in repr(t)]

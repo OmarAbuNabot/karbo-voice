@@ -8,22 +8,102 @@
 Needs ffmpeg, and: pip install aiohttp livekit numpy
 """
 import asyncio
+import json
+import os
 from urllib.parse import quote
 
 import aiohttp
 import numpy as np
 from livekit import rtc
+from livekit.rtc.participant import PublishTrackError
 
 RATE = 48_000
 FRAME = RATE // 50  # 20 ms, mono
 
 
 class VoiceError(Exception):
-    """Karbo or the voice server said no. `status` is the HTTP status, if there was one."""
+    """Everything that can go wrong here. Catch this one, or one of the kinds below.
 
-    def __init__(self, text, status=None):
-        super().__init__(text)
-        self.status = status
+    If Karbo refused, `status` is the HTTP status and `code` is its word for the reason.
+    """
+
+    def __init__(self, text="", status=None, code=None):
+        super().__init__(text or (self.__doc__ or "").strip())
+        self.status, self.code = status, code
+
+
+class BadToken(VoiceError):
+    """The bot token is wrong."""
+
+
+class NotInChat(VoiceError):
+    """The bot is not in this chat."""
+
+
+class NotHelper(VoiceError):
+    """Only the organizer or a helper may open or close a voice chat."""
+
+
+class ListeningOff(VoiceError):
+    """This chat does not allow bots to listen."""
+
+
+class NoVoiceChat(VoiceError):
+    """There is no open voice chat."""
+
+
+class BusyElsewhere(VoiceError):
+    """The bot is in the voice chat of another chat."""
+
+
+class RateLimited(VoiceError):
+    """Too many requests. `retry_after` says how many seconds to wait, if Karbo did."""
+
+    retry_after = None
+
+
+class ConnectionFailed(VoiceError):
+    """Karbo or the voice server could not be reached."""
+
+
+class NotConnected(VoiceError):
+    """The bot is not in the voice chat any more."""
+
+
+class ListenerOnly(VoiceError):
+    """The bot entered as a listener, so it has no microphone."""
+
+
+class BadFile(VoiceError):
+    """The file is missing, or it has no sound that ffmpeg can read."""
+
+
+class NoFfmpeg(VoiceError):
+    """ffmpeg is not installed."""
+
+
+REFUSALS = {
+    "invalid_token": BadToken,
+    "not_in_chat": NotInChat,
+    "not_organizer_or_helper": NotHelper,
+    "listening_not_allowed": ListeningOff,
+    "voice_not_active": NoVoiceChat,
+    "already_in_realtime": BusyElsewhere,
+}
+
+
+def refusal(status, body, retry_after=None):
+    """The error for an answer of Karbo that is not a yes."""
+    try:
+        code = json.loads(body)["error"]
+    except (ValueError, KeyError, TypeError):
+        code = None
+    code = code if isinstance(code, str) else None
+    kind = REFUSALS.get(code) or {401: BadToken, 429: RateLimited}.get(status, VoiceError)
+    error = kind("" if kind is not VoiceError else f"Karbo answered {status}: {body[:300]}", status, code)
+    if kind is RateLimited and (retry_after or "").isdecimal():
+        error.retry_after = int(retry_after)
+    return error
 
 
 class KarboVoice:
@@ -35,11 +115,14 @@ class KarboVoice:
     async def _call(self, method, chat_id, action):
         url = f"{self._base}/bot/chat/{quote(chat_id, safe='')}/voice/{action}"
         limit = aiohttp.ClientTimeout(total=20)
-        async with aiohttp.ClientSession(headers={"Bot-Token": self._token}, timeout=limit) as http:
-            async with http.request(method, url) as answer:
-                if answer.status >= 300:
-                    raise VoiceError((await answer.text())[:300], answer.status)
-                return await answer.json()
+        try:
+            async with aiohttp.ClientSession(headers={"Bot-Token": self._token}, timeout=limit) as http:
+                async with http.request(method, url) as answer:
+                    if answer.status >= 300:
+                        raise refusal(answer.status, await answer.text(), answer.headers.get("Retry-After"))
+                    return await answer.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:
+            raise ConnectionFailed(f"Karbo could not be reached: {error!r}") from error
 
     async def status(self, chat_id):
         """{"active": bool, "members": [user ids]}"""
@@ -68,9 +151,12 @@ class KarboVoice:
         try:
             await voice._enter(ticket, action == "listen")
         except BaseException as error:
-            await voice.leave()
-            if isinstance(error, (rtc.ConnectError, asyncio.TimeoutError)):
-                raise VoiceError(f"could not enter the voice chat: {error}") from error
+            try:
+                await voice.leave()
+            except VoiceError:
+                pass  # what went wrong first is the news
+            if isinstance(error, (rtc.ConnectError, PublishTrackError, asyncio.TimeoutError)):
+                raise ConnectionFailed(f"could not enter the voice chat: {error!r}") from error
             raise
         return voice
 
@@ -125,15 +211,20 @@ class Voice:
     async def play(self, file):
         """Play an audio file from this computer, in place of what is playing. Returns when it starts."""
         if self._source is None:
-            raise VoiceError("the bot is here as a listener")
+            raise ListenerOnly()
         await self.stop()
         if not self.connected:
-            raise VoiceError("the bot is not in the voice chat")
-        decoder = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", f"file:{file}", "-vn", "-ac", "1",
-            "-ar", str(RATE), "-f", "s16le", "pipe:1",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        )
+            raise NotConnected()
+        if not os.path.isfile(file):
+            raise BadFile()
+        try:
+            decoder = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", f"file:{file}", "-vn",
+                "-ac", "1", "-ar", str(RATE), "-f", "s16le", "pipe:1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            )
+        except OSError as error:
+            raise NoFfmpeg() from error
         self._stopping = False
         self._go.set()
         self._playing = asyncio.create_task(self._feed(decoder))
@@ -183,7 +274,7 @@ class Voice:
                     data = end.partial[: len(end.partial) // 2 * 2]
                 if not data:
                     if not any_sound:
-                        raise VoiceError("ffmpeg could not read the file")
+                        raise BadFile()
                     await self._source.wait_for_playout()
                     return not self._stopping
                 any_sound = True
