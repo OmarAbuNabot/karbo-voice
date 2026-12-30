@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 D=$(mktemp -d); PYTHON=${PYTHON:-python3}
 export LIVEKIT_URL=ws://127.0.0.1:17890 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=only-for-this-computer-0123456789abcdef
-export BOTS='{"token-ana":"ana","token-ben":"ben"}' CHATS='["python","rust"]' PORT=17895
+export BOTS='{"token-ana":"ana","token-ben":"ben"}' CHATS='["python","rust"]' MAY_OPEN='{"ana":["python","rust"]}' PORT=17895
 export KARBO_URL=http://127.0.0.1:$PORT SOUNDS=$D
 cat > "$D/lk.yaml" <<Y
 port: 17890

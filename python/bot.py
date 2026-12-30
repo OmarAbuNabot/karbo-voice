@@ -1,4 +1,4 @@
-"""A bot with voice commands: !join !listen !play !pause !resume !stop !volume 50 !mute !unmute !who !leave
+"""A bot with voice commands: !start !join !listen !play !pause !resume !stop !volume 50 !mute !unmute !who !leave !end
 
     KARBO_TOKEN=... SOUND=song.mp3 python bot.py
 """
@@ -15,17 +15,19 @@ api, rooms, busy = KarboVoice(TOKEN), {}, asyncio.Lock()
 
 async def answer(chat_id, command, rest):
     voice = rooms.get(chat_id)
-    if command in ("join", "listen"):
+    if command in ("start", "join", "listen"):
         if voice:
             return "I am already in."
-        rooms[chat_id] = await api.join(
-            chat_id, listen_only=command == "listen", on_close=lambda reason: rooms.pop(chat_id, None)
-        )
+        gone = lambda reason: rooms.pop(chat_id, None)  # noqa: E731
+        if command == "start":
+            rooms[chat_id] = await api.start(chat_id, on_close=gone)
+        else:
+            rooms[chat_id] = await api.join(chat_id, listen_only=command == "listen", on_close=gone)
         return "I am in."
-    if command not in ("play", "pause", "resume", "stop", "volume", "mute", "unmute", "who", "leave"):
+    if command not in ("play", "pause", "resume", "stop", "volume", "mute", "unmute", "who", "leave", "end"):
         return None
     if not voice:
-        return "Bring me in first: !join"
+        return "Bring me in first: !start or !join"
     if command == "play":
         await voice.play(SOUND)
     elif command == "stop":
@@ -36,6 +38,9 @@ async def answer(chat_id, command, rest):
         voice.set_volume(int(rest))
     elif command == "who":
         return f"{len(voice.members)} here with me."
+    elif command == "end":
+        await voice.end()
+        rooms.pop(chat_id, None)
     elif command == "leave":
         del rooms[chat_id]
         await voice.leave()
@@ -59,7 +64,12 @@ async def main():
                     text = await answer(msg.chat_id, command, rest.strip())
             except VoiceError as error:
                 print(error)
-                text = "That did not work."
+                if error.status == 409:
+                    text = "There is no voice chat yet. Open one, or write !start"
+                elif "not_organizer_or_helper" in str(error):
+                    text = "Make me a helper first."
+                else:
+                    text = "That did not work."
             if text:
                 await bot.send_message(msg.chat_id, text)
 

@@ -1,6 +1,6 @@
-"""Voice chats for KarboAI bots: play, pause, resume, stop, volume, mute, listen, leave.
+"""Voice chats for KarboAI bots: start, join, play, pause, resume, stop, volume, mute, listen, leave, end.
 
-    voice = await KarboVoice(TOKEN).join(chat_id)
+    voice = await KarboVoice(TOKEN).start(chat_id)
     await voice.play("song.mp3")
     await voice.wait()
     await voice.leave()
@@ -27,7 +27,7 @@ class VoiceError(Exception):
 
 
 class KarboVoice:
-    """The four voice endpoints. One per bot is enough."""
+    """The voice endpoints. One per bot is enough."""
 
     def __init__(self, token, base_url="https://api.karboai.com"):
         self._token, self._base = token, base_url.rstrip("/")
@@ -45,18 +45,28 @@ class KarboVoice:
         """{"active": bool, "members": [user ids]}"""
         return await self._call("GET", chat_id, "status")
 
-    async def join(self, chat_id, *, listen_only=False, on_audio=None, on_join=None, on_leave=None, on_close=None):
-        """Enter the voice chat of `chat_id`.
+    async def start(self, chat_id, **events):
+        """Open a voice chat in `chat_id` and enter it. The bot has to be the organizer or a helper there.
+
+        Takes the same on_... functions as join(). If a voice chat is open already, the bot just enters.
+        """
+        return await self._enter(chat_id, "start", **events)
+
+    async def join(self, chat_id, *, listen_only=False, **events):
+        """Enter the open voice chat of `chat_id`.
 
         on_audio(user_id, pcm): 16-bit mono sound at 48 kHz. Without it the bot receives nobody's sound.
         on_join(user_id), on_leave(user_id): someone came or went.
         on_close(reason): the bot is out, and not because it called leave().
         All four are plain functions and must return quickly.
         """
-        ticket = await self._call("POST", chat_id, "listen" if listen_only else "join")
+        return await self._enter(chat_id, "listen" if listen_only else "join", **events)
+
+    async def _enter(self, chat_id, action, on_audio=None, on_join=None, on_leave=None, on_close=None):
+        ticket = await self._call("POST", chat_id, action)
         voice = Voice(self, chat_id, on_audio, on_join, on_leave, on_close)
         try:
-            await voice._enter(ticket, listen_only)
+            await voice._enter(ticket, action == "listen")
         except BaseException as error:
             await voice.leave()
             if isinstance(error, (rtc.ConnectError, asyncio.TimeoutError)):
@@ -66,7 +76,7 @@ class KarboVoice:
 
 
 class Voice:
-    """A voice chat the bot is in. Made by KarboVoice.join()."""
+    """A voice chat the bot is in. Made by KarboVoice.start() or join()."""
 
     def __init__(self, api, chat_id, on_audio, on_join, on_leave, on_close):
         self.chat_id = chat_id
@@ -208,6 +218,11 @@ class Voice:
         task = self._ears.pop(sid, None)
         if task:
             task.cancel()
+
+    async def end(self):
+        """Close the voice chat for everyone. The bot has to be the organizer or a helper."""
+        await self._api._call("POST", self.chat_id, "end")
+        await self.leave()
 
     async def leave(self):
         """Leave the voice chat. Safe to call twice."""

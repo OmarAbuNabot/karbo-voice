@@ -1,7 +1,8 @@
-"""What the four voice endpoints for bots could look like. A small stand-in to show the idea, not production code.
+"""What the six voice endpoints for bots could look like. A small stand-in to show the idea, not production code.
 
 LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET: your LiveKit server.
-BOTS: {"token of a bot": "its id"}, CHATS: the chats these bots are in. Yours come from the database.
+BOTS: {"token of a bot": "its id"}, CHATS: the chats these bots are in, MAY_OPEN: {"id of a bot": [chats where it is the
+organizer or a helper]}. Yours come from the database.
 """
 import datetime
 import json
@@ -13,6 +14,7 @@ from livekit import api
 URL, KEY, SECRET = (os.environ[k] for k in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"))
 BOTS = json.loads(os.environ["BOTS"])
 CHATS = set(json.loads(os.environ["CHATS"]))
+MAY_OPEN = json.loads(os.environ.get("MAY_OPEN", "{}"))
 MAY_LISTEN = set(json.loads(os.environ.get("MAY_LISTEN", os.environ["CHATS"])))  # the organizer switched listening on
 routes = web.RouteTableDef()
 
@@ -33,13 +35,10 @@ def who(request):
 
 
 async def people(request, chat):
+    if not (await request.app["lk"].room.list_rooms(api.ListRoomsRequest(names=[chat]))).rooms:
+        return []
     found = await request.app["lk"].room.list_participants(api.ListParticipantsRequest(room=chat))
     return [p.identity for p in found.participants]
-
-
-async def is_active(request, chat):
-    rooms = await request.app["lk"].room.list_rooms(api.ListRoomsRequest(names=[chat]))
-    return bool(rooms.rooms)
 
 
 def ticket(identity, chat, speak, hear):
@@ -52,22 +51,43 @@ def ticket(identity, chat, speak, hear):
     return web.json_response({"token": token.to_jwt(), "url": URL, "room": chat, "role": "speaker" if speak else "listener"})
 
 
+def may_open(bot, chat):
+    """Only the organizer or a helper, as in the app."""
+    return chat in MAY_OPEN.get(bot.removeprefix("bot:"), [])
+
+
+@routes.post("/bot/chat/{chat_id}/voice/start")
+async def start(request):
+    """Open a voice chat and enter it as a speaker. If one is open already, just enter."""
+    bot, chat, refused = who(request)
+    if refused:
+        return refused
+    if not may_open(bot, chat):
+        return no(403, "not_organizer_or_helper")
+    # Here Karbo also marks the chat as voice active and sends VOICE_CHAT_STARTED.
+    return ticket(bot, chat, speak=True, hear=chat in MAY_LISTEN)
+
+
 @routes.post("/bot/chat/{chat_id}/voice/join")
 async def join(request):
-    """Enter as a speaker. Starts the voice chat if there is none, as in the app."""
+    """Enter an open voice chat as a speaker."""
     bot, chat, refused = who(request)
-    return refused or ticket(bot, chat, speak=True, hear=chat in MAY_LISTEN)
+    if refused:
+        return refused
+    if not await people(request, chat):
+        return no(409, "voice_not_active")
+    return ticket(bot, chat, speak=True, hear=chat in MAY_LISTEN)
 
 
 @routes.post("/bot/chat/{chat_id}/voice/listen")
 async def listen(request):
-    """Enter as a listener. Never starts a voice chat."""
+    """Enter an open voice chat as a listener."""
     bot, chat, refused = who(request)
     if refused:
         return refused
     if chat not in MAY_LISTEN:
         return no(403, "listening_not_allowed")
-    if not await is_active(request, chat):
+    if not await people(request, chat):
         return no(409, "voice_not_active")
     return ticket(bot, chat, speak=False, hear=True)
 
@@ -78,8 +98,22 @@ async def leave(request):
     bot, chat, refused = who(request)
     if refused:
         return refused
-    if await is_active(request, chat) and bot in await people(request, chat):
+    if bot in await people(request, chat):
         await request.app["lk"].room.remove_participant(api.RoomParticipantIdentity(room=chat, identity=bot))
+    return web.json_response({"ok": True})
+
+
+@routes.post("/bot/chat/{chat_id}/voice/end")
+async def end(request):
+    """Close the voice chat for everyone."""
+    bot, chat, refused = who(request)
+    if refused:
+        return refused
+    if not may_open(bot, chat):
+        return no(403, "not_organizer_or_helper")
+    if await people(request, chat):
+        await request.app["lk"].room.delete_room(api.DeleteRoomRequest(room=chat))
+        # Here Karbo also sends VOICE_CHAT_ENDED.
     return web.json_response({"ok": True})
 
 
@@ -88,8 +122,8 @@ async def status(request):
     _, chat, refused = who(request)
     if refused:
         return refused
-    active = await is_active(request, chat)
-    return web.json_response({"active": active, "members": await people(request, chat) if active else []})
+    members = await people(request, chat)
+    return web.json_response({"active": bool(members), "members": members})
 
 
 async def livekit(app):

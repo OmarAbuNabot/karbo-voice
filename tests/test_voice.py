@@ -32,11 +32,13 @@ async def main():
 
     assert not (await ana.status("python"))["active"]
     assert await refused(ben.join("python", listen_only=True)) == 409
+    assert await refused(ben.start("python")) == 403, "ben is no helper"
+    assert await refused(ben.join("python")) == 409
     assert await refused(ana.join("elsewhere")) == 403
     assert await refused(ana.join("quiet/../python")) == 403
     assert await refused(KarboVoice("wrong", URL).status("python")) == 401
 
-    a = await ana.join("python", on_join=lambda u: seen.append("+" + u), on_leave=lambda u: seen.append("-" + u))
+    a = await ana.start("python", on_join=lambda u: seen.append("+" + u), on_leave=lambda u: seen.append("-" + u))
     b = await ben.join("python", listen_only=True, on_audio=lambda u, p: heard.append((u, p)), on_close=closed.append)
     for _ in range(50):  # others see a newcomer once its connection is up
         await asyncio.sleep(0.1)
@@ -68,13 +70,22 @@ async def main():
     assert await asyncio.wait_for(a.wait(), 5) is True, "a new file is not paused"
 
     # Karbo takes the listener out.
-    await (await ben.join("python", listen_only=True)).leave()
+    await (await ben.join("python")).leave()  # as a speaker: it is open now
     await asyncio.sleep(0.5)
     assert len(closed) == 1 and not b.connected and "-bot:ben" in seen
     await b.leave()
     await a.leave()
     await a.leave()
     assert "bot:ana" not in (await ana.status("python"))["members"]
+
+    # Open again, and close it for everyone.
+    a, closed2 = await ana.start("python"), []
+    b = await ben.join("python", on_close=closed2.append)
+    assert await refused(b.end()) == 403 and b.connected
+    await a.end()
+    await asyncio.sleep(0.5)
+    assert len(closed2) == 1 and not b.connected and not (await ana.status("python"))["active"]
+    await b.leave()
     left = [t for t in asyncio.all_tasks() if "Voice." in repr(t)]
     assert not left, left
     print("python: all good")

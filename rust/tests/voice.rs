@@ -25,11 +25,13 @@ async fn everything() {
 
     assert!(!ana.status("rust").await.unwrap().active);
     assert_eq!(status(ben.join("rust", JoinOptions { listen_only: true, hear: None }).await.err().unwrap()), 409);
+    assert_eq!(status(ben.start("rust", None).await.err().unwrap()), 403, "ben is no helper");
+    assert_eq!(status(ben.join("rust", Default::default()).await.err().unwrap()), 409);
     assert_eq!(status(ana.join("elsewhere", Default::default()).await.err().unwrap()), 403);
     assert_eq!(status(ana.join("quiet/../rust", Default::default()).await.err().unwrap()), 403);
     assert_eq!(status(KarboVoice::with_url("wrong", &url).unwrap().status("rust").await.unwrap_err()), 401);
 
-    let (a, mut seen) = ana.join("rust", Default::default()).await.unwrap();
+    let (a, mut seen) = ana.start("rust", None).await.unwrap();
     let (tx, mut ear) = mpsc::channel(500);
     let (b, mut closed) = ben.join("rust", JoinOptions { listen_only: true, hear: Some(tx) }).await.unwrap();
     assert_eq!(timeout(Duration::from_secs(3), seen.recv()).await.unwrap(), Some(Event::Joined("bot:ben".into())));
@@ -60,10 +62,19 @@ async fn everything() {
     assert!(timeout(Duration::from_secs(5), a.wait()).await.unwrap().unwrap(), "a new file is not paused");
 
     // Karbo takes the listener out.
-    ben.join("rust", JoinOptions { listen_only: true, hear: None }).await.unwrap().0.leave().await.unwrap();
+    // As a speaker: it is open now.
+    ben.join("rust", Default::default()).await.unwrap().0.leave().await.unwrap();
     assert!(matches!(timeout(Duration::from_secs(5), closed.recv()).await.unwrap(), Some(Event::Closed(_))));
     assert!(!b.is_connected());
     b.leave().await.unwrap();
     a.leave().await.unwrap();
     assert!(!ana.status("rust").await.unwrap().members.contains(&"bot:ana".into()));
+
+    // Open again, and close it for everyone.
+    let (a, _) = ana.start("rust", None).await.unwrap();
+    let (b, mut closed) = ben.join("rust", Default::default()).await.unwrap();
+    a.end().await.unwrap();
+    assert!(matches!(timeout(Duration::from_secs(5), closed.recv()).await.unwrap(), Some(Event::Closed(_))));
+    assert!(!ana.status("rust").await.unwrap().active);
+    b.leave().await.unwrap();
 }

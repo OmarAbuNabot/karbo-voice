@@ -1,9 +1,9 @@
-//! Voice chats for KarboAI bots: play, pause, resume, stop, volume, mute, listen, leave.
+//! Voice chats for KarboAI bots: start, join, play, pause, resume, stop, volume, mute, listen, leave, end.
 //!
 //! ```no_run
 //! # async fn f() -> karbo_voice::Result<()> {
 //! let api = karbo_voice::KarboVoice::new("YOUR_TOKEN")?;
-//! let (voice, _events) = api.join("chat id", Default::default()).await?;
+//! let (voice, _events) = api.start("chat id", Default::default()).await?;
 //! voice.play("song.mp3").await?;
 //! voice.wait().await?;
 //! voice.leave().await
@@ -90,7 +90,7 @@ struct Ticket {
     token: String,
 }
 
-/// The four voice endpoints. One per bot is enough; clones are cheap.
+/// The voice endpoints. One per bot is enough; clones are cheap.
 #[derive(Clone)]
 pub struct KarboVoice {
     http: Client,
@@ -135,9 +135,19 @@ impl KarboVoice {
         self.json(Method::GET, chat_id, "status").await
     }
 
-    /// Enter the voice chat of `chat_id`. The events may be dropped if you do not need them.
+    /// Open a voice chat in `chat_id` and enter it. The bot has to be the organizer or a helper there.
+    /// If a voice chat is open already, the bot just enters. `hear` is the sender of [`JoinOptions`].
+    pub async fn start(&self, chat_id: &str, hear: Option<mpsc::Sender<Sound>>) -> Result<(Voice, mpsc::UnboundedReceiver<Event>)> {
+        self.ask(chat_id, "start", JoinOptions { listen_only: false, hear }).await
+    }
+
+    /// Enter the open voice chat of `chat_id`. The events may be dropped if you do not need them.
     pub async fn join(&self, chat_id: &str, options: JoinOptions) -> Result<(Voice, mpsc::UnboundedReceiver<Event>)> {
         let action = if options.listen_only { "listen" } else { "join" };
+        self.ask(chat_id, action, options).await
+    }
+
+    async fn ask(&self, chat_id: &str, action: &str, options: JoinOptions) -> Result<(Voice, mpsc::UnboundedReceiver<Event>)> {
         let ticket: Ticket = self.json(Method::POST, chat_id, action).await?;
         match self.enter(chat_id, ticket, options).await {
             Ok(entered) => Ok(entered),
@@ -237,7 +247,7 @@ struct Control {
     stopped: bool,
 }
 
-/// A voice chat the bot is in. Made by [`KarboVoice::join`].
+/// A voice chat the bot is in. Made by [`KarboVoice::start`] or [`KarboVoice::join`].
 pub struct Voice {
     api: KarboVoice,
     chat_id: String,
@@ -326,6 +336,11 @@ impl Voice {
         if let Some((_, track)) = &self.microphone {
             track.unmute();
         }
+    }
+    /// Close the voice chat for everyone. The bot has to be the organizer or a helper.
+    pub async fn end(self) -> Result<()> {
+        self.api.call(Method::POST, &self.chat_id, "end").await?;
+        self.leave().await
     }
     /// Leave the voice chat.
     pub async fn leave(self) -> Result<()> {
